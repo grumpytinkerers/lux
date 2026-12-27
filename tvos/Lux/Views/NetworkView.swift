@@ -1,4 +1,3 @@
-import Charts
 import SwiftUI
 
 struct NetworkSectionView: View {
@@ -15,112 +14,133 @@ struct NetworkSectionView: View {
                 IpPill(title: "VPN", value: store.payload.vpn.ip)
             }
             GeometryReader { geo in
-                let gap: CGFloat = 14
-                let topH = geo.size.height * 0.54
-                let botH = geo.size.height - topH - gap
+                let gap: CGFloat = 12
+                let topH = geo.size.height * 0.22
+                let midH = geo.size.height * 0.38
+                let botH = geo.size.height - topH - midH - gap * 2
                 VStack(spacing: gap) {
                     HStack(spacing: gap) {
-                        wanCard.frame(width: geo.size.width * 0.60, height: topH)
-                        devicesCard.frame(width: geo.size.width * 0.40 - gap, height: topH)
+                        liveCard.frame(width: geo.size.width * 0.62, height: topH)
+                        devicesCard.frame(width: geo.size.width * 0.38 - gap, height: topH)
                     }
-                    adguardCard.frame(height: botH)
+                    HStack(spacing: gap) {
+                        SectionCard(title: "Speedtest") {
+                            AreaTrendChart(
+                                title: "Download / Upload",
+                                metric: "\(LuxFormat.mbps(store.payload.speedtest.downloadMbps))  \(LuxFormat.mbps(store.payload.speedtest.uploadMbps))",
+                                points: speedPoints,
+                                secondary: uploadPoints,
+                                tint: LuxTheme.accent,
+                                secondaryTint: LuxTheme.mint
+                            )
+                        }
+                        .frame(width: (geo.size.width - gap) / 2, height: midH)
+                        SectionCard(title: "Latency") {
+                            AreaTrendChart(
+                                title: "Ping / Jitter",
+                                metric: "\(LuxFormat.ping(store.payload.speedtest.pingMs))  \(LuxFormat.ping(store.payload.speedtest.jitterMs))",
+                                alert: (store.payload.speedtest.pingMs ?? 0) > 40 ? "High" : nil,
+                                warning: (store.payload.speedtest.pingMs ?? 0) > 40,
+                                points: pingPoints,
+                                secondary: jitterPoints,
+                                tint: LuxTheme.magenta,
+                                secondaryTint: LuxTheme.warn
+                            )
+                        }
+                        .frame(width: (geo.size.width - gap) / 2, height: midH)
+                    }
+                    HStack(spacing: gap) {
+                        SectionCard(title: "AdGuard domains") {
+                            HorizontalBreakdownChart(title: "Top blocked", rows: domainRows)
+                        }
+                        .frame(width: (geo.size.width - gap) / 2, height: botH)
+                        SectionCard(title: "DNS volume") {
+                            VerticalUsageChart(
+                                title: "Hourly queries",
+                                rangeLabel: "24h",
+                                points: hourlyPoints,
+                                tint: LuxTheme.mint
+                            )
+                        }
+                        .frame(width: (geo.size.width - gap) / 2, height: botH)
+                    }
                 }
             }
         }
     }
 
-    private var wanCard: some View {
+    private var liveCard: some View {
         SectionCard(title: "Live WAN and Sleipnir") {
-            HStack(spacing: 28) {
-                MetricColumn(title: "download", value: Formatters.bps(store.payload.wan.rxBps), color: LuxTheme.download, valueSize: 24)
-                MetricColumn(title: "upload", value: Formatters.bps(store.payload.wan.txBps), color: LuxTheme.upload, valueSize: 24)
-                MetricColumn(title: "Speed down", value: Formatters.mbps(store.payload.speedtest.downloadMbps), color: LuxTheme.download, valueSize: 24)
-                MetricColumn(title: "Speed up", value: Formatters.mbps(store.payload.speedtest.uploadMbps), color: LuxTheme.upload, valueSize: 24)
-                MetricColumn(title: "UDP RTT", value: Formatters.ping(store.payload.speedtest.pingMs), color: LuxTheme.text, valueSize: 24)
+            HStack(spacing: 22) {
+                MetricColumn(title: "Download", value: LuxFormat.bps(store.payload.wan.rxBps), color: LuxTheme.download, valueSize: 22)
+                MetricColumn(title: "Upload", value: LuxFormat.bps(store.payload.wan.txBps), color: LuxTheme.upload, valueSize: 22)
+                MetricColumn(title: "Speed down", value: LuxFormat.mbps(store.payload.speedtest.downloadMbps), color: LuxTheme.download, valueSize: 22)
+                MetricColumn(title: "Speed up", value: LuxFormat.mbps(store.payload.speedtest.uploadMbps), color: LuxTheme.upload, valueSize: 22)
+                MetricColumn(title: "Ping", value: LuxFormat.ping(store.payload.speedtest.pingMs), color: LuxTheme.text, valueSize: 22)
+                MetricColumn(title: "Loss", value: LuxFormat.percentFine(store.payload.speedtest.lossPct), color: LuxTheme.warn, valueSize: 22)
             }
-            Chart {
-                ForEach(store.payload.speedtest.history) { sample in
-                    LineMark(x: .value("Time", sample.id), y: .value("Download", sample.downloadMbps ?? 0))
-                        .foregroundStyle(LuxTheme.download)
-                    LineMark(x: .value("Time", sample.id), y: .value("Upload", sample.uploadMbps ?? 0))
-                        .foregroundStyle(LuxTheme.upload)
-                    LineMark(x: .value("Time", sample.id), y: .value("Ping", sample.pingMs ?? 0))
-                        .foregroundStyle(LuxTheme.steal)
-                }
-            }
-            .chartXAxis(.hidden)
-            .frame(maxHeight: .infinity)
         }
     }
 
     private var devicesCard: some View {
         SectionCard(title: "Connected Devices  \(store.payload.lanClients.count)") {
-            VStack(alignment: .leading, spacing: 10) {
-                ForEach(store.payload.lanClients.prefix(8)) { client in
+            VStack(alignment: .leading, spacing: 8) {
+                ForEach(store.payload.lanClients.prefix(4)) { client in
                     HStack {
                         VStack(alignment: .leading, spacing: 1) {
                             Text(client.hostname)
-                                .font(.system(size: 17, weight: .semibold))
+                                .font(.system(size: 16, weight: .semibold))
                                 .foregroundStyle(LuxTheme.text)
-                            Text("\(client.ip)  \(client.group)  \(client.band)")
-                                .font(.system(size: 13))
+                            Text("\(client.ip)  \(client.group)")
+                                .font(.system(size: 12))
                                 .foregroundStyle(LuxTheme.muted)
                         }
                         Spacer()
-                        Text(Formatters.bps(client.rxBps))
+                        Text(LuxFormat.bps(client.rxBps))
                             .foregroundStyle(LuxTheme.download)
-                        Text(Formatters.bps(client.txBps))
+                        Text(LuxFormat.bps(client.txBps))
                             .foregroundStyle(LuxTheme.upload)
                     }
-                    .font(.system(size: 14, weight: .semibold, design: .monospaced))
+                    .font(.system(size: 13, weight: .semibold, design: .monospaced))
                 }
             }
         }
     }
 
-    private var adguardCard: some View {
-        SectionCard(title: "AdGuard DNS") {
-            HStack(alignment: .top, spacing: 22) {
-                VStack {
-                    DonutGauge(percent: store.payload.adguard.blockRatePct, tint: LuxTheme.accent, size: 128)
-                    Text("\(store.payload.adguard.queries) queries")
-                        .foregroundStyle(LuxTheme.text)
-                    Text("\(store.payload.adguard.blocked) blocked")
-                        .foregroundStyle(LuxTheme.muted)
-                    Text(String(format: "%.1f ms", store.payload.adguard.avgProcessingMs ?? 0))
-                        .foregroundStyle(LuxTheme.muted)
-                }
-                .font(.system(size: 15, weight: .semibold))
-                Chart(hourlyPoints) { point in
-                    BarMark(x: .value("Hour", point.hour), y: .value("Queries", point.queries))
-                        .foregroundStyle(LuxTheme.good.opacity(0.7))
-                    LineMark(x: .value("Hour", point.hour), y: .value("Blocked", point.blocked))
-                        .foregroundStyle(LuxTheme.accent)
-                }
-                .frame(maxWidth: .infinity)
-                VStack(alignment: .leading, spacing: 8) {
-                    Text("Top blocked")
-                        .foregroundStyle(LuxTheme.muted)
-                    ForEach(store.payload.adguard.topBlockedDomains.prefix(6)) { item in
-                        HStack {
-                            Text(item.name).lineLimit(1)
-                            Spacer()
-                            Text("\(item.count)")
-                        }
-                        .font(.system(size: 15, weight: .medium))
-                        .foregroundStyle(LuxTheme.text)
-                    }
-                }
-                .frame(width: 340)
-            }
+    private var speedPoints: [ChartPoint] {
+        store.payload.speedtest.history.enumerated().map { index, sample in
+            ChartPoint(id: "dl-\(index)", label: sample.time ?? "\(index)", value: sample.downloadMbps ?? 0, series: "download")
         }
     }
 
-    private var hourlyPoints: [HourlyPoint] {
-        let queries = store.payload.adguard.hourlyQueries
-        let blocked = store.payload.adguard.hourlyBlocked
-        return queries.enumerated().map { index, value in
-            HourlyPoint(hour: index, queries: value, blocked: blocked.indices.contains(index) ? blocked[index] : 0)
+    private var uploadPoints: [ChartPoint] {
+        store.payload.speedtest.history.enumerated().map { index, sample in
+            ChartPoint(id: "ul-\(index)", label: sample.time ?? "\(index)", value: sample.uploadMbps ?? 0, series: "upload")
+        }
+    }
+
+    private var pingPoints: [ChartPoint] {
+        store.payload.speedtest.history.enumerated().map { index, sample in
+            ChartPoint(id: "ping-\(index)", label: sample.time ?? "\(index)", value: sample.pingMs ?? 0, series: "ping")
+        }
+    }
+
+    private var jitterPoints: [ChartPoint] {
+        store.payload.speedtest.history.enumerated().map { index, sample in
+            ChartPoint(id: "jitter-\(index)", label: sample.time ?? "\(index)", value: sample.jitterMs ?? 0, series: "jitter")
+        }
+    }
+
+    private var domainRows: [NamedBar] {
+        let palette = [LuxTheme.violet, LuxTheme.accent, LuxTheme.warn, LuxTheme.magenta, LuxTheme.mint]
+        return store.payload.adguard.topBlockedDomains.prefix(5).enumerated().map { index, item in
+            NamedBar(name: item.name, value: Double(item.count), tint: palette[index % palette.count])
+        }
+    }
+
+    private var hourlyPoints: [ChartPoint] {
+        store.payload.adguard.hourlyQueries.enumerated().map { index, value in
+            ChartPoint(id: "hr-\(index)", label: "\(index)", value: value, series: "queries")
         }
     }
 }

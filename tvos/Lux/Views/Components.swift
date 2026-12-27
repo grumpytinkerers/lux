@@ -1,3 +1,4 @@
+import Charts
 import MapKit
 import SwiftUI
 
@@ -6,18 +7,20 @@ struct RingGauge: View {
     let label: String
     var size: CGFloat = 92
     var line: CGFloat = 10
+    var tint: Color? = nil
 
     var body: some View {
         let value = min(max((percent ?? 0) / 100, 0), 1)
+        let color = tint ?? LuxTheme.gaugeColor(percent)
         ZStack {
             Circle()
                 .stroke(LuxTheme.cardAlt, lineWidth: line)
             Circle()
                 .trim(from: 0, to: value)
-                .stroke(LuxTheme.gaugeColor(percent), style: StrokeStyle(lineWidth: line, lineCap: .round))
+                .stroke(color, style: StrokeStyle(lineWidth: line, lineCap: .round))
                 .rotationEffect(.degrees(-90))
             VStack(spacing: 2) {
-                Text(Formatters.percent(percent))
+                Text(LuxFormat.percent(percent))
                     .font(.system(size: size * 0.22, weight: .bold, design: .rounded))
                     .foregroundStyle(LuxTheme.text)
                 Text(label)
@@ -26,6 +29,30 @@ struct RingGauge: View {
             }
         }
         .frame(width: size, height: size)
+    }
+}
+
+struct InlineRingGauge: View {
+    let percent: Double?
+    let title: String
+    let subtitle: String
+    var tint: Color
+    var size: CGFloat = 78
+
+    var body: some View {
+        HStack(spacing: 12) {
+            RingGauge(percent: percent, label: "", size: size, line: 8, tint: tint)
+            VStack(alignment: .leading, spacing: 3) {
+                Text(title)
+                    .font(.system(size: 16, weight: .bold))
+                    .foregroundStyle(LuxTheme.text)
+                Text(subtitle)
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(LuxTheme.muted)
+                    .lineLimit(1)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
 
@@ -43,7 +70,7 @@ struct DonutGauge: View {
                 .trim(from: 0, to: value)
                 .stroke(tint, style: StrokeStyle(lineWidth: 14, lineCap: .round))
                 .rotationEffect(.degrees(-90))
-            Text(Formatters.percent(percent))
+            Text(LuxFormat.percent(percent))
                 .font(.system(size: 24, weight: .bold, design: .rounded))
                 .foregroundStyle(LuxTheme.text)
         }
@@ -61,13 +88,13 @@ struct LoadRings: View {
         let scale = max(cores ?? 1, 1)
         ZStack {
             ring(load15, scale: scale, inset: 0, color: LuxTheme.steal)
-            ring(load5, scale: scale, inset: 16, color: LuxTheme.upload)
-            ring(load1, scale: scale, inset: 32, color: LuxTheme.good)
+            ring(load5, scale: scale, inset: 16, color: LuxTheme.violet)
+            ring(load1, scale: scale, inset: 32, color: LuxTheme.mint)
             VStack(spacing: 2) {
                 Text("LOAD")
                     .font(.system(size: 11, weight: .bold))
                     .foregroundStyle(LuxTheme.muted)
-                Text(load1.map { String(format: "%.2f", $0) } ?? "n/a")
+                Text(LuxFormat.load(load1))
                     .font(.system(size: 16, weight: .bold, design: .rounded))
                     .foregroundStyle(LuxTheme.text)
             }
@@ -126,7 +153,7 @@ struct CoreDotMatrix: View {
                     .fill(index < filledDots(core.totalPct) ? LuxTheme.gaugeColor(core.totalPct) : LuxTheme.cardAlt)
                     .frame(width: 9, height: 18)
             }
-            Text(Formatters.percent(core.totalPct))
+            Text(LuxFormat.percent(core.totalPct))
                 .font(.system(size: 12, weight: .medium, design: .monospaced))
                 .foregroundStyle(LuxTheme.text)
                 .frame(width: 40, alignment: .trailing)
@@ -141,7 +168,7 @@ struct CoreDotMatrix: View {
 struct MetricColumn: View {
     let title: String
     let value: String
-    var color: Color = LuxTheme.good
+    var color: Color = LuxTheme.mint
     var valueSize: CGFloat = 20
 
     var body: some View {
@@ -168,11 +195,256 @@ struct SectionCard<Content: View>: View {
                 .foregroundStyle(LuxTheme.muted)
             content()
         }
-        .padding(16)
+        .padding(18)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .background(LuxTheme.card)
         .overlay(RoundedRectangle(cornerRadius: 16).stroke(LuxTheme.border, lineWidth: 1))
         .clipShape(RoundedRectangle(cornerRadius: 16))
+    }
+}
+
+struct StatusPill: View {
+    let text: String
+    var tint: Color = LuxTheme.mint
+
+    var body: some View {
+        Text(text)
+            .font(.system(size: 13, weight: .bold))
+            .foregroundStyle(LuxTheme.canvas)
+            .padding(.horizontal, 10)
+            .padding(.vertical, 4)
+            .background(tint)
+            .clipShape(Capsule())
+    }
+}
+
+struct SpecBadge: View {
+    let symbol: String
+    let label: String
+    let value: String
+
+    var body: some View {
+        HStack(spacing: 10) {
+            ZStack {
+                Circle()
+                    .fill(LuxTheme.cardAlt)
+                    .frame(width: 36, height: 36)
+                Image(systemName: symbol)
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundStyle(LuxTheme.accent)
+            }
+            VStack(alignment: .leading, spacing: 2) {
+                Text(label)
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(LuxTheme.muted)
+                Text(value)
+                    .font(.system(size: 16, weight: .bold))
+                    .foregroundStyle(LuxTheme.text)
+                    .lineLimit(1)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+struct MiniSparkline: View {
+    let values: [Double]
+    var tint: Color = LuxTheme.accent
+
+    var body: some View {
+        Chart {
+            ForEach(Array(values.enumerated()), id: \.offset) { index, value in
+                LineMark(x: .value("i", index), y: .value("v", value))
+                    .interpolationMethod(.catmullRom)
+                    .foregroundStyle(tint)
+            }
+        }
+        .chartXAxis(.hidden)
+        .chartYAxis(.hidden)
+        .chartLegend(.hidden)
+    }
+}
+
+struct ChartPoint: Identifiable {
+    var id: String
+    var label: String
+    var value: Double
+    var series: String
+}
+
+struct AreaTrendChart: View {
+    let title: String
+    let metric: String
+    var alert: String? = nil
+    var warning: Bool = false
+    let points: [ChartPoint]
+    var secondary: [ChartPoint] = []
+    var tint: Color = LuxTheme.accent
+    var secondaryTint: Color = LuxTheme.mint
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Text(title)
+                    .font(.system(size: 16, weight: .bold))
+                    .foregroundStyle(LuxTheme.text)
+                Spacer()
+                if let alert {
+                    StatusPill(text: alert, tint: warning ? LuxTheme.warn : LuxTheme.mint)
+                } else {
+                    Text(metric)
+                        .font(.system(size: 14, weight: .semibold, design: .monospaced))
+                        .foregroundStyle(LuxTheme.muted)
+                }
+            }
+            Chart {
+                ForEach(points) { point in
+                    AreaMark(
+                        x: .value("Time", point.label),
+                        y: .value("Value", point.value)
+                    )
+                    .foregroundStyle(
+                        LinearGradient(
+                            colors: [tint.opacity(0.38), tint.opacity(0.02)],
+                            startPoint: .top,
+                            endPoint: .bottom
+                        )
+                    )
+                    LineMark(
+                        x: .value("Time", point.label),
+                        y: .value("Value", point.value)
+                    )
+                    .interpolationMethod(.catmullRom)
+                    .foregroundStyle(tint)
+                    .lineStyle(StrokeStyle(lineWidth: 2.2))
+                }
+                ForEach(secondary) { point in
+                    LineMark(
+                        x: .value("Time", point.label),
+                        y: .value("Value", point.value)
+                    )
+                    .interpolationMethod(.catmullRom)
+                    .foregroundStyle(secondaryTint)
+                    .lineStyle(StrokeStyle(lineWidth: 2.0))
+                }
+            }
+            .chartXAxis(.hidden)
+            .chartYAxis {
+                AxisMarks(position: .leading, values: yMarks) { value in
+                    AxisValueLabel {
+                        if let number = value.as(Double.self) {
+                            Text(LuxFormat.compactDecimal(number))
+                                .font(.system(size: 11, weight: .semibold))
+                                .foregroundStyle(LuxTheme.muted)
+                        }
+                    }
+                }
+            }
+            .chartLegend(.hidden)
+        }
+    }
+
+    private var yMarks: [Double] {
+        let values = points.map(\.value)
+        guard let minValue = values.min(), let maxValue = values.max() else { return [0, 1] }
+        if minValue == maxValue { return [minValue, maxValue + 1] }
+        return [minValue, maxValue]
+    }
+}
+
+struct NamedBar: Identifiable {
+    var name: String
+    var value: Double
+    var tint: Color
+    var id: String { name }
+}
+
+struct HorizontalBreakdownChart: View {
+    let title: String
+    let rows: [NamedBar]
+    var unitSuffix: String = ""
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(title)
+                .font(.system(size: 16, weight: .bold))
+                .foregroundStyle(LuxTheme.text)
+            Chart(rows) { row in
+                BarMark(
+                    x: .value("Value", row.value),
+                    y: .value("Name", row.name)
+                )
+                .foregroundStyle(row.tint)
+                .cornerRadius(8)
+            }
+            .chartXAxis {
+                AxisMarks(values: .automatic(desiredCount: 3)) { value in
+                    AxisValueLabel {
+                        if let number = value.as(Double.self) {
+                            Text(LuxFormat.compactDecimal(number) + unitSuffix)
+                                .font(.system(size: 11, weight: .semibold))
+                                .foregroundStyle(LuxTheme.muted)
+                        }
+                    }
+                }
+            }
+            .chartYAxis {
+                AxisMarks { _ in
+                    AxisValueLabel()
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(LuxTheme.text)
+                }
+            }
+            .chartLegend(.hidden)
+        }
+    }
+}
+
+struct VerticalUsageChart: View {
+    let title: String
+    let rangeLabel: String
+    let points: [ChartPoint]
+    var tint: Color = LuxTheme.mint
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Text(title)
+                    .font(.system(size: 16, weight: .bold))
+                    .foregroundStyle(LuxTheme.text)
+                Spacer()
+                Text(rangeLabel)
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(LuxTheme.muted)
+            }
+            Chart(points) { point in
+                BarMark(
+                    x: .value("Time", point.label),
+                    y: .value("Value", point.value)
+                )
+                .foregroundStyle(tint)
+                .cornerRadius(8)
+            }
+            .chartXAxis(.hidden)
+            .chartYAxis {
+                AxisMarks(position: .leading, values: yMarks) { value in
+                    AxisValueLabel {
+                        if let number = value.as(Double.self) {
+                            Text(LuxFormat.compactDecimal(number))
+                                .font(.system(size: 11, weight: .semibold))
+                                .foregroundStyle(LuxTheme.muted)
+                        }
+                    }
+                }
+            }
+            .chartLegend(.hidden)
+        }
+    }
+
+    private var yMarks: [Double] {
+        let values = points.map(\.value)
+        guard let minValue = values.min(), let maxValue = values.max() else { return [0, 1] }
+        return [minValue, maxValue]
     }
 }
 
@@ -234,4 +506,19 @@ struct HourlyPoint: Identifiable {
     var queries: Double
     var blocked: Double
     var id: Int { hour }
+}
+
+enum ChartSeries {
+    static func history(_ points: [HistoryPoint], prefix: String) -> [ChartPoint] {
+        points.enumerated().map { index, point in
+            ChartPoint(id: "\(prefix)-\(index)", label: point.time ?? "\(index)", value: point.value, series: prefix)
+        }
+    }
+
+    static func fallback(value: Double?, prefix: String, count: Int = 12) -> [ChartPoint] {
+        let base = value ?? 0
+        return (0..<count).map { index in
+            ChartPoint(id: "\(prefix)-\(index)", label: "\(index)", value: base, series: prefix)
+        }
+    }
 }

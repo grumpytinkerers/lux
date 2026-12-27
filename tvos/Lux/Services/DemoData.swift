@@ -97,7 +97,13 @@ enum DemoData {
                 load5: load * 0.82,
                 load15: load * 0.7,
                 tempC: temp,
-                coreCount: Double(coreCount)
+                coreCount: Double(coreCount),
+                cpuHistory: (0..<16).map { i in
+                    HistoryPoint(time: "cpu-\(name)-\(i)", value: min(96, max(4, cpu + Double((i * 7) % 11) - 5)))
+                },
+                memHistory: (0..<16).map { i in
+                    HistoryPoint(time: "mem-\(name)-\(i)", value: min(96, max(8, mem + Double((i * 5) % 9) - 4)))
+                }
             )
         }
 

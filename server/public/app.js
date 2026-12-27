@@ -64,6 +64,14 @@ function escapeHtml(value) {
     .replaceAll('"', "&quot;");
 }
 
+function formatPercent(value) {
+  if (value === null || value === undefined || value === "") return "n/a";
+  const n = Number(value);
+  if (!Number.isFinite(n)) return "n/a";
+  const rounded = Math.round(n * 10) / 10;
+  return `${Number.isInteger(rounded) ? rounded.toFixed(0) : rounded.toFixed(1)}%`;
+}
+
 function pickIp(obj) {
   if (!obj || typeof obj !== "object") return "";
   return obj.public_ip || obj.publicIp || obj.ip || obj.wan_ip || obj.address || "";
@@ -80,11 +88,11 @@ async function loadDashboard() {
   $("dash-status").textContent = "Live preview. Hover WAN or VPN addresses to reveal them.";
   const hosts = Array.isArray(data.hosts) ? data.hosts : [];
   const hostCards = hosts.map((h) => {
-    const cpu = h.cpu?.usagePercent;
-    const mem = h.mem?.usedPercent;
+    const cpu = formatPercent(h.cpu?.usagePercent);
+    const mem = formatPercent(h.mem?.usedPercent);
     return `<article class="stat"><h2>${escapeHtml(String(h.host || "host"))}</h2>
-      <div class="value">${cpu ?? "n/a"}% CPU</div>
-      <div class="muted">${mem ?? "n/a"}% memory</div></article>`;
+      <div class="value">${cpu} CPU</div>
+      <div class="muted">${mem} memory</div></article>`;
   }).join("");
   const wanIp = pickIp(data.wan);
   const vpnIp = data.vpn?.ip || pickIp(data.vpn?.live) || pickIp(data.vpn?.publicIp) || data.vpn?.publicIp?.public_ip || "";

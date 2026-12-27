@@ -495,6 +495,29 @@ struct HostSystem: Codable, Hashable {
     var uptime: Double?
     var nCpus: Double?
     var time: String?
+
+    enum CodingKeys: String, CodingKey {
+        case load1, load5, load15, uptime, nCpus, time
+    }
+
+    init(load1: Double? = nil, load5: Double? = nil, load15: Double? = nil, uptime: Double? = nil, nCpus: Double? = nil, time: String? = nil) {
+        self.load1 = load1
+        self.load5 = load5
+        self.load15 = load15
+        self.uptime = uptime
+        self.nCpus = nCpus
+        self.time = time
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        load1 = try? c.decodeIfPresent(Double.self, forKey: .load1)
+        load5 = try? c.decodeIfPresent(Double.self, forKey: .load5)
+        load15 = try? c.decodeIfPresent(Double.self, forKey: .load15)
+        uptime = try? c.decodeIfPresent(Double.self, forKey: .uptime)
+        nCpus = try? c.decodeIfPresent(Double.self, forKey: .nCpus)
+        time = try? c.decodeIfPresent(String.self, forKey: .time)
+    }
 }
 
 struct HostNetwork: Codable, Hashable {
@@ -591,11 +614,13 @@ struct HostInfo: Codable, Hashable, Identifiable {
     var load15: Double?
     var tempC: Double?
     var coreCount: Double?
+    var cpuHistory: [HistoryPoint]
+    var memHistory: [HistoryPoint]
     var id: String { host }
 
     enum CodingKeys: String, CodingKey {
         case host, online, cpu, mem, system, network, diskIo, cpuPercent, memPercent, uptimeSeconds
-        case load1, load5, load15, tempC, coreCount
+        case load1, load5, load15, tempC, coreCount, cpuHistory, memHistory
     }
 
     init(
@@ -613,7 +638,9 @@ struct HostInfo: Codable, Hashable, Identifiable {
         load5: Double? = nil,
         load15: Double? = nil,
         tempC: Double? = nil,
-        coreCount: Double? = nil
+        coreCount: Double? = nil,
+        cpuHistory: [HistoryPoint] = [],
+        memHistory: [HistoryPoint] = []
     ) {
         self.host = host
         self.online = online
@@ -630,6 +657,8 @@ struct HostInfo: Codable, Hashable, Identifiable {
         self.load15 = load15
         self.tempC = tempC
         self.coreCount = coreCount
+        self.cpuHistory = cpuHistory
+        self.memHistory = memHistory
     }
 
     init(from decoder: Decoder) throws {
@@ -649,6 +678,8 @@ struct HostInfo: Codable, Hashable, Identifiable {
         load15 = (try? c.decodeIfPresent(Double.self, forKey: .load15)) ?? cpu?.load15 ?? system?.load15
         tempC = (try? c.decodeIfPresent(Double.self, forKey: .tempC)) ?? cpu?.tempC
         coreCount = (try? c.decodeIfPresent(Double.self, forKey: .coreCount)) ?? cpu?.coreCount ?? system?.nCpus
+        cpuHistory = Decode.value(c, .cpuHistory, [])
+        memHistory = Decode.value(c, .memHistory, [])
         if !online {
             online = cpu != nil || mem != nil || system != nil
         }

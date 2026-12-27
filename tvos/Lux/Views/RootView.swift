@@ -127,12 +127,12 @@ struct TopBarView: View {
         .padding(.horizontal, 18)
         .padding(.vertical, 10)
         .frame(maxWidth: .infinity)
-        .background(LuxTheme.card)
+        .background(LuxTheme.cardRaised)
         .overlay(
-            RoundedRectangle(cornerRadius: 18)
-                .stroke(LuxTheme.border, lineWidth: 1)
+            RoundedRectangle(cornerRadius: 16)
+                .stroke(LuxTheme.hairline, lineWidth: 1)
         )
-        .clipShape(RoundedRectangle(cornerRadius: 18))
+        .clipShape(RoundedRectangle(cornerRadius: 16))
         .focusSection()
     }
 
@@ -159,22 +159,22 @@ struct TopBarView: View {
             HStack(spacing: 12) {
                 HStack(spacing: 6) {
                     Circle()
-                        .fill(store.usingDemo ? LuxTheme.accent : LuxTheme.good)
+                        .fill(store.usingDemo ? LuxTheme.magenta : LuxTheme.mint)
                         .frame(width: 8, height: 8)
                     Text(store.usingDemo ? "Demo" : "Live")
                         .font(.system(size: 14, weight: .bold))
-                        .foregroundStyle(store.usingDemo ? LuxTheme.background : LuxTheme.text)
+                        .foregroundStyle(store.usingDemo ? LuxTheme.canvas : LuxTheme.canvas)
                 }
                 .padding(.horizontal, 10)
                 .padding(.vertical, 5)
-                .background(store.usingDemo ? LuxTheme.accent : LuxTheme.good.opacity(0.22))
+                .background(store.usingDemo ? LuxTheme.magenta : LuxTheme.mint)
                 .clipShape(Capsule())
 
                 VStack(alignment: .trailing, spacing: 1) {
-                    Text("Updated \(Formatters.clock(store.lastUpdated))")
+                    Text("Updated \(LuxFormat.clock(store.lastUpdated))")
                         .font(.system(size: 13, weight: .semibold, design: .monospaced))
                         .foregroundStyle(LuxTheme.muted)
-                    Text(Formatters.clock(context.date))
+                    Text(LuxFormat.clock(context.date))
                         .font(.system(size: 20, weight: .bold, design: .monospaced))
                         .foregroundStyle(LuxTheme.text)
                 }

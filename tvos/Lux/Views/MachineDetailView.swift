@@ -4,16 +4,17 @@ struct MachineDetailView: View {
     let hostName: String
     let onBack: () -> Void
     @EnvironmentObject private var store: WallboardStore
+    @FocusState private var identityFocused: Bool
 
     var host: HostInfo? {
         store.payload.hosts.first(where: { $0.host == hostName })
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
+        VStack(alignment: .leading, spacing: 12) {
             HStack {
                 Text(hostName)
-                    .font(.system(size: 32, weight: .bold))
+                    .font(.system(size: 30, weight: .bold))
                     .foregroundStyle(LuxTheme.text)
                 Spacer()
                 Text("Press Menu to return")
@@ -21,141 +22,198 @@ struct MachineDetailView: View {
                 Button("Overview", action: onBack)
                     .buttonStyle(PillButtonStyle())
             }
-            HStack(alignment: .top, spacing: 16) {
-                cpuPanel
-                    .frame(maxWidth: .infinity)
-                memoryPanel
-                    .frame(width: 360)
-                networkPanel
-                    .frame(width: 380)
-            }
-            .frame(maxHeight: hostName == "odin" ? 380 : CGFloat.infinity)
-            if hostName == "odin" {
-                containerPanel
+            GeometryReader { geo in
+                let gap: CGFloat = 12
+                let topH = geo.size.height * 0.30
+                let midH = geo.size.height * 0.32
+                let botH = geo.size.height - topH - midH - gap * 2
+                VStack(spacing: gap) {
+                    HStack(alignment: .top, spacing: gap) {
+                        identityCard
+                            .frame(width: geo.size.width * 0.32, height: topH)
+                        VStack(spacing: gap) {
+                            specsStrip
+                            resourcesStrip
+                        }
+                        .frame(width: geo.size.width * 0.68 - gap, height: topH)
+                    }
+                    HStack(spacing: gap) {
+                        SectionCard(title: "CPU trend") {
+                            AreaTrendChart(
+                                title: "CPU",
+                                metric: LuxFormat.percent(host?.cpuPercent),
+                                alert: (host?.cpuPercent ?? 0) > 80 ? "High" : nil,
+                                warning: (host?.cpuPercent ?? 0) > 80,
+                                points: cpuPoints,
+                                tint: LuxTheme.violet
+                            )
+                        }
+                        .frame(width: (geo.size.width - gap) / 2, height: midH)
+                        SectionCard(title: "Memory trend") {
+                            AreaTrendChart(
+                                title: "Memory",
+                                metric: memoryMetric,
+                                alert: (host?.memPercent ?? 0) > 80 ? "High" : nil,
+                                warning: (host?.memPercent ?? 0) > 80,
+                                points: memPoints,
+                                tint: LuxTheme.accent
+                            )
+                        }
+                        .frame(width: (geo.size.width - gap) / 2, height: midH)
+                    }
+                    HStack(spacing: gap) {
+                        SectionCard(title: "Top consumers") {
+                            HorizontalBreakdownChart(title: "Containers by memory", rows: consumerRows, unitSuffix: "%")
+                        }
+                        .frame(width: (geo.size.width - gap) / 2, height: botH)
+                        SectionCard(title: "Bandwidth") {
+                            VerticalUsageChart(
+                                title: "WAN history",
+                                rangeLabel: "recent",
+                                points: bandwidthPoints,
+                                tint: LuxTheme.mint
+                            )
+                        }
+                        .frame(width: (geo.size.width - gap) / 2, height: botH)
+                    }
+                }
             }
         }
         .onExitCommand(perform: onBack)
     }
 
-    private var cpuPanel: some View {
-        SectionCard(title: "CPU") {
-            HStack(alignment: .top, spacing: 20) {
-                VStack(alignment: .leading, spacing: 8) {
-                    Text(Formatters.percent(host?.cpuPercent))
-                        .font(.system(size: 52, weight: .heavy, design: .rounded))
-                        .foregroundStyle(LuxTheme.text)
-                    cpuFlag("SYS", host?.cpu?.sysPct, LuxTheme.sys)
-                    cpuFlag("USER", host?.cpu?.userPct, LuxTheme.user)
-                    cpuFlag("IOWAIT", host?.cpu?.iowaitPct, LuxTheme.iowait)
-                    cpuFlag("STEAL", host?.cpu?.stealPct, LuxTheme.steal)
-                    HStack(spacing: 18) {
-                        labeled("CORES", host?.coreCount.map { String(Int($0)) } ?? "n/a")
-                        labeled("IDLE", Formatters.percent(host?.cpu?.idlePct))
-                        labeled("UPTIME", Formatters.uptime(host?.uptimeSeconds))
+    private var identityCard: some View {
+        SectionCard(title: "Identity") {
+            VStack(alignment: .leading, spacing: 12) {
+                Button(action: {}) {
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text(hostName)
+                            .font(.system(size: 28, weight: .heavy, design: .rounded))
+                            .foregroundStyle(LuxTheme.text)
+                        Text(primaryAddress)
+                            .font(.system(size: 26, weight: .bold, design: .monospaced))
+                            .foregroundStyle(LuxTheme.accent)
+                            .blur(radius: identityFocused ? 0 : 6)
                     }
+                    .frame(maxWidth: .infinity, alignment: .leading)
                 }
-                CoreDotMatrix(cores: host?.cpu?.cores ?? [])
-                Spacer(minLength: 0)
-                LoadRings(load1: host?.load1, load5: host?.load5, load15: host?.load15, cores: host?.coreCount)
+                .buttonStyle(.plain)
+                .focused($identityFocused)
+                StatusPill(text: host?.online == false ? "Down" : "Active", tint: host?.online == false ? LuxTheme.bad : LuxTheme.mint)
+                metaRow("Uptime", LuxFormat.uptime(host?.uptimeSeconds))
+                metaRow("Load", "\(LuxFormat.load(host?.load1))  \(LuxFormat.load(host?.load5))  \(LuxFormat.load(host?.load15))")
+                metaRow("Temp", LuxFormat.temp(host?.tempC))
+                metaRow("Interface", host?.network?.interfaceName ?? "n/a")
             }
         }
     }
 
-    private var memoryPanel: some View {
-        SectionCard(title: "Memory") {
-            HStack {
-                VStack(alignment: .leading, spacing: 12) {
-                    labeled("FREE", Formatters.bytes(host?.mem?.freeBytes))
-                    labeled("USED", Formatters.bytes(host?.mem?.usedBytes))
-                    labeled("PAGE CACHE", Formatters.bytes(host?.mem?.cachedBytes))
-                }
-                Spacer()
-                DonutGauge(percent: host?.memPercent, tint: LuxTheme.good, size: 132)
-            }
+    private var specsStrip: some View {
+        HStack(spacing: 10) {
+            SpecBadge(symbol: "cpu", label: "CPU", value: host?.coreCount.map { "\(Int($0)) cores" } ?? "n/a")
+            SpecBadge(symbol: "memorychip", label: "Memory", value: LuxFormat.bytes(host?.mem?.totalBytes ?? host?.mem?.total))
+            SpecBadge(symbol: "internaldrive", label: "SSD", value: LuxFormat.percent(diskPercent))
+            SpecBadge(symbol: "externaldrive", label: hostName == "valhal" ? "RAID" : "HDD", value: hostName == "valhal" ? LuxFormat.percent(store.payload.storage.usedPercent) : LuxFormat.bytes(host?.diskIo?.readTotalBytes))
+            SpecBadge(symbol: "clock", label: "Uptime", value: LuxFormat.uptime(host?.uptimeSeconds))
         }
+        .padding(14)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(LuxTheme.card)
+        .overlay(RoundedRectangle(cornerRadius: 16).stroke(LuxTheme.border, lineWidth: 1))
+        .clipShape(RoundedRectangle(cornerRadius: 16))
     }
 
-    private var networkPanel: some View {
-        SectionCard(title: "Network") {
-            HStack {
-                VStack(alignment: .leading, spacing: 10) {
-                    HStack {
-                        Image(systemName: "arrow.down")
-                        Text(Formatters.bps(host?.network?.rxBps))
-                    }
-                    .foregroundStyle(LuxTheme.download)
-                    HStack {
-                        Image(systemName: "arrow.up")
-                        Text(Formatters.bps(host?.network?.txBps))
-                    }
-                    .foregroundStyle(LuxTheme.upload)
-                    labeled("RX TOTAL", Formatters.bytes(host?.network?.rxTotalBytes))
-                    labeled("TX TOTAL", Formatters.bytes(host?.network?.txTotalBytes))
-                    labeled("RETRANS", Formatters.percent1(host?.network?.retransPct))
-                    labeled("ACTIVE", host?.network?.tcpActive.map { String(Int($0)) } ?? "n/a")
-                    labeled("PASSIVE", host?.network?.tcpPassive.map { String(Int($0)) } ?? "n/a")
-                    labeled("FAILS", host?.network?.tcpFails.map { String(Int($0)) } ?? "n/a")
-                }
-                .font(.system(size: 16, weight: .semibold))
-                Spacer()
-                DonutGauge(percent: networkDownShare, tint: LuxTheme.upload, size: 120)
-            }
-        }
-    }
-
-    private var containerPanel: some View {
-        SectionCard(title: "Containers") {
-            VStack(spacing: 8) {
-                ForEach(store.payload.containers.items.prefix(8)) { item in
-                    HStack(spacing: 14) {
-                        RingGauge(percent: item.cpuPct ?? item.cpuPercent, label: "CPU", size: 52, line: 6)
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(item.name)
-                                .font(.system(size: 18, weight: .semibold))
-                                .foregroundStyle(LuxTheme.text)
-                            Text("\(Formatters.uptime(item.uptimeSeconds))  (\(item.health))")
-                                .font(.system(size: 13))
-                                .foregroundStyle(item.healthy ? LuxTheme.good : LuxTheme.warn)
-                        }
-                        .frame(width: 240, alignment: .leading)
-                        compact("CPU", Formatters.percent(item.cpuPct ?? item.cpuPercent))
-                        compact("Mem", Formatters.bytes(item.memUsedBytes ?? item.memBytes))
-                        compact("Net", "\(Formatters.bytes(item.netRxBytes)) / \(Formatters.bytes(item.netTxBytes))")
-                        compact("Disk", "\(Formatters.bytes(item.blockReadBytes)) / \(Formatters.bytes(item.blockWriteBytes))")
-                        Spacer()
-                    }
-                }
-            }
-        }
-    }
-
-    private var networkDownShare: Double {
-        let total = (host?.network?.rxBps ?? 0) + (host?.network?.txBps ?? 0)
-        guard total > 0 else { return 0 }
-        return ((host?.network?.rxBps ?? 0) / total) * 100
-    }
-
-    private func cpuFlag(_ title: String, _ value: Double?, _ color: Color) -> some View {
+    private var resourcesStrip: some View {
         HStack(spacing: 8) {
-            Circle().fill(color).frame(width: 10, height: 10)
-            Text(title).foregroundStyle(LuxTheme.muted)
-            Text(Formatters.percent1(value)).foregroundStyle(LuxTheme.text)
+            InlineRingGauge(percent: host?.cpuPercent, title: "CPU", subtitle: LuxFormat.percent(host?.cpuPercent), tint: LuxTheme.violet, size: 64)
+            InlineRingGauge(percent: host?.memPercent, title: "Memory", subtitle: memoryMetric, tint: LuxTheme.accent, size: 64)
+            InlineRingGauge(percent: diskPercent, title: "SSD", subtitle: LuxFormat.percent(diskPercent), tint: LuxTheme.warn, size: 64)
+            InlineRingGauge(percent: raidOrNetPercent, title: hostName == "valhal" ? "RAID" : "Net", subtitle: LuxFormat.percent(raidOrNetPercent), tint: LuxTheme.magenta, size: 64)
+        }
+        .padding(12)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(LuxTheme.card)
+        .overlay(RoundedRectangle(cornerRadius: 16).stroke(LuxTheme.border, lineWidth: 1))
+        .clipShape(RoundedRectangle(cornerRadius: 16))
+    }
+
+    private var primaryAddress: String {
+        if hostName == "valhal" {
+            let wan = store.payload.wan.ip
+            if !wan.isEmpty { return wan }
+        }
+        if let ip = store.payload.xyops.servers.first(where: { $0.hostname == hostName || $0.id == hostName })?.ip, !ip.isEmpty {
+            return ip
+        }
+        return hostName
+    }
+
+    private var diskPercent: Double? {
+        if hostName == "valhal" {
+            return store.payload.storage.disks.first(where: { $0.host == "valhal" && $0.path != "/mnt/md0" })?.usedPercent
+                ?? store.payload.storage.disks.first(where: { $0.host == hostName })?.usedPercent
+        }
+        return store.payload.storage.disks.first(where: { $0.host == hostName })?.usedPercent
+    }
+
+    private var raidOrNetPercent: Double? {
+        if hostName == "valhal" { return store.payload.storage.usedPercent }
+        let down = host?.network?.rxBps ?? 0
+        let up = host?.network?.txBps ?? 0
+        let total = down + up
+        guard total > 0 else { return 0 }
+        return min(100, (down / max(total, 1)) * 100)
+    }
+
+    private var memoryMetric: String {
+        "\(LuxFormat.bytes(host?.mem?.usedBytes ?? host?.mem?.used)) / \(LuxFormat.bytes(host?.mem?.totalBytes ?? host?.mem?.total))"
+    }
+
+    private var cpuPoints: [ChartPoint] {
+        let points = ChartSeries.history(host?.cpuHistory ?? [], prefix: "cpu")
+        return points.isEmpty ? ChartSeries.fallback(value: host?.cpuPercent, prefix: "cpu") : points
+    }
+
+    private var memPoints: [ChartPoint] {
+        let points = ChartSeries.history(host?.memHistory ?? [], prefix: "mem")
+        return points.isEmpty ? ChartSeries.fallback(value: host?.memPercent, prefix: "mem") : points
+    }
+
+    private var consumerRows: [NamedBar] {
+        let palette = [LuxTheme.violet, LuxTheme.accent, LuxTheme.warn, LuxTheme.magenta, LuxTheme.mint]
+        let items: [ContainerItem]
+        if hostName == "odin" {
+            items = Array(store.payload.containers.items.sorted { ($0.memUsedBytes ?? 0) > ($1.memUsedBytes ?? 0) }.prefix(5))
+        } else {
+            items = []
+        }
+        if items.isEmpty {
+            let cores = host?.cpu?.cores.prefix(5) ?? []
+            return cores.enumerated().map { index, core in
+                NamedBar(name: core.id, value: core.totalPct ?? 0, tint: palette[index % palette.count])
+            }
+        }
+        return items.enumerated().map { index, item in
+            NamedBar(name: item.name, value: item.memPct ?? item.memPercent ?? 0, tint: palette[index % palette.count])
+        }
+    }
+
+    private var bandwidthPoints: [ChartPoint] {
+        let history = store.payload.wan.rxHistory
+        if history.isEmpty {
+            return ChartSeries.fallback(value: host?.network?.rxBps, prefix: "bw")
+        }
+        return ChartSeries.history(Array(history.suffix(16)), prefix: "bw")
+    }
+
+    private func metaRow(_ title: String, _ value: String) -> some View {
+        HStack {
+            Text(title)
+                .foregroundStyle(LuxTheme.muted)
+            Spacer()
+            Text(value)
+                .foregroundStyle(LuxTheme.text)
         }
         .font(.system(size: 15, weight: .semibold))
-    }
-
-    private func labeled(_ title: String, _ value: String) -> some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Text(title).font(.system(size: 12, weight: .semibold)).foregroundStyle(LuxTheme.muted)
-            Text(value).font(.system(size: 16, weight: .semibold)).foregroundStyle(LuxTheme.text)
-        }
-    }
-
-    private func compact(_ title: String, _ value: String) -> some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Text(title).font(.system(size: 12, weight: .semibold)).foregroundStyle(LuxTheme.muted)
-            Text(value).font(.system(size: 15, weight: .semibold)).foregroundStyle(LuxTheme.good).lineLimit(1)
-        }
-        .frame(minWidth: 160, alignment: .leading)
     }
 }

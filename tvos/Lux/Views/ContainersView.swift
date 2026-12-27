@@ -12,7 +12,7 @@ struct ContainersSectionView: View {
                     .foregroundStyle(LuxTheme.text)
                 Spacer()
                 Text("\(store.payload.containers.healthy) healthy / \(store.payload.containers.total)")
-                    .foregroundStyle(LuxTheme.good)
+                    .foregroundStyle(LuxTheme.mint)
             }
             HStack(spacing: 12) {
                 ForEach(["All", "Healthy", "Attention"], id: \.self) { name in
@@ -35,27 +35,31 @@ struct ContainersSectionView: View {
 
     private func containerRow(_ item: ContainerItem) -> some View {
         HStack(spacing: 14) {
-            RingGauge(percent: item.cpuPct ?? item.cpuPercent, label: "CPU", size: 72, line: 8)
+            RingGauge(percent: item.cpuPct ?? item.cpuPercent, label: "CPU", size: 72, line: 8, tint: LuxTheme.violet)
             VStack(alignment: .leading, spacing: 5) {
-                Text(item.name)
-                    .font(.system(size: 22, weight: .semibold))
-                    .foregroundStyle(LuxTheme.text)
-                Text("\(Formatters.uptime(item.uptimeSeconds))  \(item.health)")
+                HStack {
+                    Text(item.name)
+                        .font(.system(size: 22, weight: .semibold))
+                        .foregroundStyle(LuxTheme.text)
+                    Spacer()
+                    StatusPill(text: item.healthy ? "Active" : item.health, tint: item.healthy ? LuxTheme.mint : LuxTheme.warn)
+                }
+                Text(LuxFormat.uptime(item.uptimeSeconds))
                     .font(.system(size: 14))
-                    .foregroundStyle(item.healthy ? LuxTheme.good : LuxTheme.warn)
+                    .foregroundStyle(LuxTheme.muted)
                 HStack(spacing: 16) {
-                    Text("Mem \(Formatters.percent(item.memPct ?? item.memPercent))")
-                    Text("RX \(Formatters.bytes(item.netRxBytes))")
-                    Text("TX \(Formatters.bytes(item.netTxBytes))")
+                    Text("Mem \(LuxFormat.percent(item.memPct ?? item.memPercent))")
+                    Text("RX \(LuxFormat.bytes(item.netRxBytes))")
+                    Text("TX \(LuxFormat.bytes(item.netTxBytes))")
                 }
                 .font(.system(size: 14, weight: .medium))
                 .foregroundStyle(LuxTheme.muted)
                 HStack(spacing: 16) {
-                    Text("Read \(Formatters.bytes(item.blockReadBytes))")
-                    Text("Write \(Formatters.bytes(item.blockWriteBytes))")
+                    Text("Read \(LuxFormat.bytes(item.blockReadBytes))")
+                    Text("Write \(LuxFormat.bytes(item.blockWriteBytes))")
                 }
                 .font(.system(size: 14, weight: .medium))
-                .foregroundStyle(LuxTheme.good)
+                .foregroundStyle(LuxTheme.mint)
             }
             Spacer()
         }

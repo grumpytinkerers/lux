@@ -8,46 +8,48 @@ struct SettingsView: View {
     @State private var intervalText = "30"
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 22) {
+        VStack(alignment: .leading, spacing: 18) {
             Text("Settings")
                 .font(.system(size: 36, weight: .bold))
                 .foregroundStyle(LuxTheme.text)
-            HStack(alignment: .top, spacing: 28) {
-                VStack(alignment: .leading, spacing: 18) {
-                    labeledField("Server URL", text: $settings.serverURL)
-                    labeledField("API Token", text: $settings.apiToken)
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                VStack(alignment: .leading, spacing: 18) {
-                    VStack(alignment: .leading, spacing: 8) {
-                        Text("Refresh Interval (seconds)")
-                            .foregroundStyle(LuxTheme.muted)
-                        TextField("30", text: $intervalText)
-                            .font(.system(size: 26))
+            HStack(alignment: .top, spacing: 16) {
+                SectionCard(title: "Collector") {
+                    VStack(alignment: .leading, spacing: 18) {
+                        labeledField("Server URL", text: $settings.serverURL)
+                        labeledField("API Token", text: $settings.apiToken)
                     }
-                    Toggle("Demo Data", isOn: $settings.demoData)
-                        .font(.system(size: 26, weight: .semibold))
-                    HStack(spacing: 16) {
-                        Button("Save") {
-                            if let value = Int(intervalText) {
-                                settings.refreshInterval = max(5, value)
+                }
+                SectionCard(title: "Display") {
+                    VStack(alignment: .leading, spacing: 18) {
+                        VStack(alignment: .leading, spacing: 8) {
+                            Text("Refresh Interval (seconds)")
+                                .foregroundStyle(LuxTheme.muted)
+                            TextField("30", text: $intervalText)
+                                .font(.system(size: 26))
+                        }
+                        Toggle("Demo Data", isOn: $settings.demoData)
+                            .font(.system(size: 26, weight: .semibold))
+                        HStack(spacing: 16) {
+                            Button("Save") {
+                                if let value = Int(intervalText) {
+                                    settings.refreshInterval = max(5, value)
+                                }
+                                settings.save()
+                                store.restartTimer()
+                                Task { await store.refresh() }
+                                if !embedded { dismiss() }
                             }
-                            settings.save()
-                            store.restartTimer()
-                            Task { await store.refresh() }
-                            if !embedded { dismiss() }
+                            .buttonStyle(PillButtonStyle())
+                            if !embedded {
+                                Button("Cancel") { dismiss() }
+                                    .buttonStyle(PillButtonStyle())
+                            }
                         }
-                        .buttonStyle(PillButtonStyle())
-                        if !embedded {
-                            Button("Cancel") { dismiss() }
-                                .buttonStyle(PillButtonStyle())
+                        if let error = store.lastError, !store.usingDemo {
+                            Text(error).foregroundStyle(LuxTheme.warn)
                         }
-                    }
-                    if let error = store.lastError, !store.usingDemo {
-                        Text(error).foregroundStyle(LuxTheme.warn)
                     }
                 }
-                .frame(maxWidth: .infinity, alignment: .leading)
             }
             Spacer()
         }

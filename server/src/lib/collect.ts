@@ -24,6 +24,7 @@ import {
   queryInflux,
 } from "./influx.js";
 import { sourceHeaders } from "./probe.js";
+import { round1, round2, sanitizeNumbers } from "./round.js";
 import { loadSettings, sourceConfigured } from "./settings.js";
 
 export type SourceStatus = {
@@ -166,7 +167,7 @@ function shapeHosts(measurements: Record<string, Record<string, unknown>[]>) {
     const host = String(row.host ?? "unknown");
     const rich = telemetry.find((item) => item.host === host);
     touch(host).mem = {
-      usedPercent: num(row.used_percent) ?? rich?.memPercent ?? null,
+      usedPercent: round1(num(row.used_percent) ?? rich?.memPercent ?? null),
       used: num(row.used),
       total: num(row.total),
       available: num(row.available),
@@ -174,16 +175,16 @@ function shapeHosts(measurements: Record<string, Record<string, unknown>[]>) {
       usedBytes: rich?.mem.usedBytes ?? num(row.used),
       cachedBytes: rich?.mem.cachedBytes ?? num(row.cached),
       totalBytes: rich?.mem.totalBytes ?? num(row.total),
-      usedPct: rich?.mem.usedPct ?? num(row.used_percent),
+      usedPct: round1(rich?.mem.usedPct ?? num(row.used_percent)),
       time: row.time ?? null,
     };
   }
   for (const row of system) {
     const host = String(row.host ?? "unknown");
     touch(host).system = {
-      load1: num(row.load1),
-      load5: num(row.load5),
-      load15: num(row.load15),
+      load1: round2(num(row.load1)),
+      load5: round2(num(row.load5)),
+      load15: round2(num(row.load15)),
       uptime: num(row.uptime),
       nCpus: num(row.n_cpus),
       time: row.time ?? null,
@@ -194,7 +195,7 @@ function shapeHosts(measurements: Record<string, Record<string, unknown>[]>) {
     (touch(host).disks as unknown[]).push({
       path: row.path ?? null,
       device: row.device ?? null,
-      usedPercent: num(row.used_percent),
+      usedPercent: round1(num(row.used_percent)),
       used: num(row.used),
       total: num(row.total),
       free: num(row.free),
@@ -498,7 +499,7 @@ export async function collectSnapshot(): Promise<Snapshot> {
     sleipnir: livePack.statuses.sleipnir?.status ?? "unconfigured",
   };
 
-  return {
+  return sanitizeNumbers({
     generatedAt: dashboard.generatedAt,
     cacheTtlSeconds: settings.cacheTtlSeconds,
     sources,
@@ -507,5 +508,5 @@ export async function collectSnapshot(): Promise<Snapshot> {
     media: { sources, ...media, streams: streams.active, pipeline },
     containers: { sources, ...containers },
     dashboard: { sources, ...dashboard },
-  };
+  });
 }

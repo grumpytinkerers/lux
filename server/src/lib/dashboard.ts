@@ -1,3 +1,5 @@
+import { round1, round2, roundInt } from "./round.js";
+
 type Row = Record<string, unknown>;
 
 const PREFERRED_HOSTS = ["odin", "heimdall", "loki", "thor", "valhal"];
@@ -65,11 +67,6 @@ function seriesNumbers(value: unknown): number[] {
     .filter((item): item is number => item !== null);
 }
 
-function round1(value: number | null): number | null {
-  if (value === null) return null;
-  return Math.round(value * 10) / 10;
-}
-
 function isoTime(value: unknown): string | null {
   const text = str(value);
   if (!text) return null;
@@ -122,9 +119,9 @@ function shapeSpeedSample(item: unknown, fallbackId: string) {
     time: isoTime(row.created_at ?? row.updated_at ?? row.time ?? row.t ?? (num(row.ts) !== null ? new Date((num(row.ts) as number) * 1000).toISOString() : null)),
     downloadMbps: speedFieldToMbps(row, ["download_bits"], ["downloadMbps", "down"], ["download", "down"]),
     uploadMbps: speedFieldToMbps(row, ["upload_bits"], ["uploadMbps", "up"], ["upload", "up"]),
-    pingMs: num(row.udp_rtt_ms) ?? num(row.udp) ?? num(row.ping) ?? num(row.pingMs),
-    jitterMs: num(row.udp_jitter_ms) ?? num(row.jitterMs) ?? num(row.jitter),
-    lossPct: num(row.udp_loss_pct) ?? num(row.lossPct),
+    pingMs: round1(num(row.udp_rtt_ms) ?? num(row.udp) ?? num(row.ping) ?? num(row.pingMs)),
+    jitterMs: round1(num(row.udp_jitter_ms) ?? num(row.jitterMs) ?? num(row.jitter)),
+    lossPct: round1(num(row.udp_loss_pct) ?? num(row.lossPct)),
     status: failed ? "failed" : str(row.status, "completed"),
     server: str(pick(data, ["server", "server_name", "isp", "method"]) || pick(row, ["server", "server_name", "isp", "method"])),
   };
@@ -159,8 +156,8 @@ export function shapeSpeedtest(latestRaw: unknown, historyRaw: unknown) {
     downloadMbps,
     uploadMbps,
     pingMs,
-    jitterMs: latestSample?.jitterMs ?? (latest ? num(pick(asRecord(latest.data) ?? latest, ["jitter", "jitterMs", "udp_jitter_ms"])) : null),
-    lossPct: latestSample?.lossPct ?? null,
+    jitterMs: round1(latestSample?.jitterMs ?? (latest ? num(pick(asRecord(latest.data) ?? latest, ["jitter", "jitterMs", "udp_jitter_ms"])) : null)),
+    lossPct: round1(latestSample?.lossPct ?? null),
     status: latest ? str(latest.status, latest.failed ? "failed" : "completed") : latestSample?.status ?? "unconfigured",
     testedAt: latestSample?.time ?? (latest ? isoTime(latest.created_at ?? latest.updated_at) : null),
     server: latestSample?.server || (latest ? str(pick(latest, ["server", "server_name", "method", "service"])) : ""),
@@ -368,11 +365,21 @@ function preferredInterface(rows: Row[]): string {
 function hostTempC(sensorRows: Row[], smartRows: Row[]): number | null {
   for (const row of sensorRows) {
     const temp = num(pick(row, ["temp_input", "tempC", "temp", "temperature", "cpu_temp"]));
-    if (temp !== null && temp > 0 && temp < 150) return round1(temp);
+    if (temp !== null && temp > 0 && temp < 150) return roundInt(temp);
   }
   const smartTemps = smartRows.map((row) => num(pick(row, ["temp_c", "temperature_celsius", "temperature", "temp"]))).filter((n): n is number => n !== null);
   if (!smartTemps.length) return null;
-  return round1(Math.max(...smartTemps));
+  return roundInt(Math.max(...smartTemps));
+}
+
+function chronologicalHistory(rows: Row[], valueFn: (row: Row) => number | null) {
+  return chronological(rows)
+    .map((row) => {
+      const value = valueFn(row);
+      return value === null ? null : { time: isoTime(row.time), value };
+    })
+    .filter((row): row is { time: string | null; value: number } => Boolean(row))
+    .slice(-32);
 }
 
 export function shapeHostTelemetry(measurements: Record<string, Row[]>) {
@@ -440,11 +447,11 @@ export function shapeHostTelemetry(measurements: Record<string, Row[]>) {
     const totalBytes = num(mem?.total);
     const freeBytes = num(mem?.free) ?? num(mem?.available);
     const cachedBytes = num(mem?.cached) ?? num(mem?.cache);
-    const usedPct = num(mem?.used_percent) ?? (usedBytes !== null && totalBytes ? round1((usedBytes / totalBytes) * 100) : null);
+    const usedPct = round1(num(mem?.used_percent) ?? (usedBytes !== null && totalBytes ? (usedBytes / totalBytes) * 100 : null));
     const coreCount = num(system?.n_cpus) ?? (cores.length || null);
     const retrans = num(netstat?.tcp_retrans_segs);
     const outSegs = num(netstat?.tcp_out_segs);
-    const retransPct = retrans !== null && outSegs ? round1((retrans / outSegs) * 100) : num(netstat?.retransPct);
+    const retransPct = retrans !== null && outSegs ? round1((retrans / outSegs) * 100) : round1(num(netstat?.retransPct));
     const online = Boolean(totalCpu || mem || system);
 
     return {
@@ -453,11 +460,19 @@ export function shapeHostTelemetry(measurements: Record<string, Row[]>) {
       cpuPercent: totalCpu ? cpuTotalPct(totalCpu) : null,
       memPercent: usedPct,
       uptimeSeconds: num(system?.uptime),
-      load1: num(system?.load1),
-      load5: num(system?.load5),
-      load15: num(system?.load15),
+      load1: round2(num(system?.load1)),
+      load5: round2(num(system?.load5)),
+      load15: round2(num(system?.load15)),
       tempC: hostTempC(sensors, smart),
       coreCount,
+      cpuHistory: chronologicalHistory(
+        hostCpu.filter((row) => !row.cpu || row.cpu === "cpu-total"),
+        (row) => cpuTotalPct(row),
+      ),
+      memHistory: chronologicalHistory(
+        memRows.filter((row) => str(row.host) === host),
+        (row) => round1(num(row.used_percent)),
+      ),
       cpu: {
         usagePercent: totalCpu ? cpuTotalPct(totalCpu) : null,
         sysPct: round1(num(totalCpu?.usage_system)),
@@ -468,9 +483,9 @@ export function shapeHostTelemetry(measurements: Record<string, Row[]>) {
         cores,
         coreCount,
         uptimeSeconds: num(system?.uptime),
-        load1: num(system?.load1),
-        load5: num(system?.load5),
-        load15: num(system?.load15),
+        load1: round2(num(system?.load1)),
+        load5: round2(num(system?.load5)),
+        load15: round2(num(system?.load15)),
         tempC: hostTempC(sensors, smart),
         time: totalCpu?.time ?? null,
       },
@@ -487,9 +502,9 @@ export function shapeHostTelemetry(measurements: Record<string, Row[]>) {
         time: mem?.time ?? null,
       },
       system: {
-        load1: num(system?.load1),
-        load5: num(system?.load5),
-        load15: num(system?.load15),
+        load1: round2(num(system?.load1)),
+        load5: round2(num(system?.load5)),
+        load15: round2(num(system?.load15)),
         uptime: num(system?.uptime),
         nCpus: coreCount,
         time: system?.time ?? null,
@@ -634,8 +649,8 @@ function bitrateMbps(row: Row): number | null {
     const parsed = Number(text.replace(/[^\d.]/g, ""));
     return Number.isFinite(parsed) ? parsed : null;
   }
-  if (kbps > 1000) return Math.round((kbps / 1000) * 10) / 10;
-  return kbps;
+  if (kbps > 1000) return round1(kbps / 1000);
+  return round1(kbps);
 }
 
 export function shapeStreamItem(item: unknown, recent = false) {
@@ -823,7 +838,7 @@ export function shapeMediaPipeline(live: Record<string, unknown>, extras: { seer
           status: str(row.status, "Downloading"),
           size: str(row.size ?? row.mb),
           timeleft: str(row.timeleft),
-          percentage: num(row.percentage),
+          percentage: round1(num(row.percentage)),
         };
       }),
     },
@@ -896,12 +911,12 @@ export function shapeStorage(hosts: Array<Record<string, unknown>>) {
     null;
   const used = num(mdDisk?.used);
   const total = num(mdDisk?.total);
-  const usedPercent = num(mdDisk?.usedPercent) ?? (used !== null && total ? Math.round((used / total) * 1000) / 10 : null);
+  const usedPercent = round1(num(mdDisk?.usedPercent) ?? (used !== null && total ? (used / total) * 100 : null));
   const temps = smartRows
     .map((row) => ({
       device: str(row.device ?? row.serial, "disk"),
       host: str(row.host),
-      celsius: smartTemp(row),
+      celsius: roundInt(smartTemp(row)),
     }))
     .filter((row) => row.celsius !== null);
   const smartErrorCount = smartRows.reduce((sum, row) => sum + smartErrors(row), 0);
@@ -916,8 +931,8 @@ export function shapeStorage(hosts: Array<Record<string, unknown>>) {
     device: str(md0?.device ?? mdDisk?.device ?? mdDisk?.path, "md0"),
     usedBytes: used,
     totalBytes: total,
-    usedTb: used !== null ? Math.round((used / 1e12) * 100) / 100 : null,
-    totalTb: total !== null ? Math.round((total / 1e12) * 100) / 100 : null,
+    usedTb: used !== null ? round1(used / 1e12) : null,
+    totalTb: total !== null ? round1(total / 1e12) : null,
     usedPercent,
     raidState,
     raidLevel: str(md0?.level ?? md0?.raid_level, "raid5"),
@@ -930,14 +945,14 @@ export function shapeStorage(hosts: Array<Record<string, unknown>>) {
       host: str(row.host),
       path: str(row.path),
       device: str(row.device),
-      usedPercent: num(row.usedPercent),
+      usedPercent: round1(num(row.usedPercent)),
       used: num(row.used),
       total: num(row.total),
     })),
     smart: smartRows.map((row) => ({
       host: str(row.host),
       device: str(row.device ?? row.serial),
-      tempC: smartTemp(row),
+      tempC: roundInt(smartTemp(row)),
       errors: smartErrors(row),
       health: str(pick(row, ["health_ok", "health", "status"]), "unknown"),
     })),
@@ -1066,10 +1081,10 @@ export function joinContainerTelemetry(
     const memRow = memMap.get(key);
     const netRow = netMap.get(key);
     const blkRow = blkMap.get(key);
-    const cpuPct = num(cpuRow?.usage_percent) ?? num(cpuRow?.cpuPct) ?? num(item.cpuPercent);
+    const cpuPct = round1(num(cpuRow?.usage_percent) ?? num(cpuRow?.cpuPct) ?? num(item.cpuPercent));
     const memUsed = num(memRow?.usage) ?? num(memRow?.memUsedBytes) ?? num(item.memUsedBytes);
     const memLimit = num(memRow?.limit) ?? num(memRow?.memLimitBytes) ?? num(item.memLimitBytes);
-    const memPct = num(memRow?.usage_percent) ?? (memUsed !== null && memLimit ? round1((memUsed / memLimit) * 100) : num(item.memPercent));
+    const memPct = round1(num(memRow?.usage_percent) ?? (memUsed !== null && memLimit ? (memUsed / memLimit) * 100 : num(item.memPercent)));
     const healthText = str(cpuRow?.container_status ?? memRow?.container_status ?? item.health ?? item.status);
     const healthy = Boolean(item.healthy) || (/healthy/i.test(healthText) && str(item.state) === "running");
     return {

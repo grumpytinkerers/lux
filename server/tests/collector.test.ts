@@ -392,7 +392,7 @@ describe("collector and api shaping", () => {
     expect(odin?.cpu.cores).toHaveLength(2);
     expect(odin?.cpu.cores[0]?.totalPct).toBe(40);
     expect(odin?.coreCount).toBe(2);
-    expect(odin?.tempC).toBe(47.5);
+    expect(odin?.tempC).toBe(48);
     expect(odin?.mem.freeBytes).toBe(400);
     expect(odin?.mem.cachedBytes).toBe(188);
     expect(odin?.network.rxBps).toBe(100);
@@ -460,10 +460,10 @@ describe("collector and api shaping", () => {
     };
     expect(dash.speedtest.downloadMbps).toBe(890.8);
     expect(dash.speedtest.uploadMbps).toBe(98.9);
-    expect(dash.speedtest.pingMs).toBe(39.39);
+    expect(dash.speedtest.pingMs).toBe(39.4);
     expect(dash.speedtest.history).toHaveLength(2);
     expect(dash.speedtest.history[0]?.downloadMbps).toBe(871.4);
-    expect(dash.speedtest.history[1]?.pingMs).toBe(8.78);
+    expect(dash.speedtest.history[1]?.pingMs).toBe(8.8);
     expect(snap.sources.sleipnir?.status).toBe("ok");
   });
 
@@ -488,5 +488,66 @@ describe("collector and api shaping", () => {
     expect(Array.isArray(dash.body.lanClients)).toBe(true);
     expect(dash.body.storage.device).toBe("md0");
     expect(dash.body.vpn).toBeTruthy();
+  });
+
+  it("rounds and sanitizes numeric dashboard outputs", async () => {
+    const { hasExcessPrecision, sanitizeNumbers } = await import("../src/lib/round.js");
+    const dirty = {
+      cpuPercent: 60.1565631760309,
+      memPercent: 41.24999,
+      pingMs: 39.3944,
+      downloadMbps: 890.784,
+      tempC: 47.5,
+      load1: 1.23456,
+      usedTb: 28.444,
+      nested: { jitterMs: 1.166, lossPct: 0.249, celsius: 36.6 },
+    };
+    const clean = sanitizeNumbers(dirty);
+    expect(clean.cpuPercent).toBe(60.2);
+    expect(clean.memPercent).toBe(41.2);
+    expect(clean.pingMs).toBe(39.4);
+    expect(clean.downloadMbps).toBe(890.8);
+    expect(clean.tempC).toBe(48);
+    expect(clean.load1).toBe(1.23);
+    expect(clean.usedTb).toBe(28.4);
+    expect(clean.nested.jitterMs).toBe(1.2);
+    expect(clean.nested.lossPct).toBe(0.2);
+    expect(clean.nested.celsius).toBe(37);
+    expect(hasExcessPrecision(dirty)).toBe(true);
+    expect(hasExcessPrecision(clean)).toBe(false);
+
+    updateSource("influxdb", { fields: { token: "influx-token" } });
+    setFetch(async (input) => {
+      const url = String(input);
+      if (url.includes("/api/v3/query_sql")) {
+        const q = new URL(url).searchParams.get("q") || "";
+        if (q.includes("FROM cpu")) {
+          return jsonResponse([
+            { time: "2026-12-27T11:00:00Z", host: "odin", cpu: "cpu-total", usage_idle: 39.8434368239691 },
+          ]);
+        }
+        if (q.includes("FROM mem")) {
+          return jsonResponse([{ time: "2026-12-27T11:00:00Z", host: "odin", used_percent: 60.1565631760309, used: 1, total: 2 }]);
+        }
+        if (q.includes("FROM system")) {
+          return jsonResponse([{ time: "2026-12-27T11:00:00Z", host: "odin", load1: 1.23456, load5: 1.11111, load15: 0.98765, uptime: 1000 }]);
+        }
+        if (q.includes("FROM sensors")) {
+          return jsonResponse([{ time: "2026-12-27T11:00:00Z", host: "odin", temp_input: 47.5 }]);
+        }
+        return jsonResponse([]);
+      }
+      return jsonResponse({ error: "down" }, 503);
+    });
+
+    const snap = await collectSnapshot();
+    const dash = snap.dashboard as {
+      hosts: Array<{ cpuPercent: number; memPercent: number; load1: number; tempC: number }>;
+    };
+    expect(dash.hosts[0]?.cpuPercent).toBe(60.2);
+    expect(dash.hosts[0]?.memPercent).toBe(60.2);
+    expect(dash.hosts[0]?.load1).toBe(1.23);
+    expect(dash.hosts[0]?.tempC).toBe(48);
+    expect(hasExcessPrecision(snap.dashboard)).toBe(false);
   });
 });
