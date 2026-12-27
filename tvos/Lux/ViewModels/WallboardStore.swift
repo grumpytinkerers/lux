@@ -7,6 +7,7 @@ final class WallboardStore: ObservableObject {
     @Published var lastError: String?
     @Published var isLoading = false
     @Published var usingDemo = true
+    @Published var lastUpdated = Date()
 
     private let client = DashboardClient()
     private var timer: Timer?
@@ -36,6 +37,7 @@ final class WallboardStore: ObservableObject {
         if settings.demoData {
             payload = DemoData.dashboard()
             lastError = nil
+            lastUpdated = Date()
             return
         }
         isLoading = true
@@ -43,6 +45,7 @@ final class WallboardStore: ObservableObject {
         do {
             payload = try await client.fetch(serverURL: settings.serverURL, token: settings.apiToken)
             lastError = nil
+            lastUpdated = Date()
         } catch {
             lastError = error.localizedDescription
         }

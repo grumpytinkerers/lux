@@ -38,15 +38,18 @@ struct RootView: View {
     }
 
     var body: some View {
-        HStack(spacing: 0) {
-            SidebarView(section: $section)
-                .frame(width: 240)
+        VStack(spacing: 16) {
+            TopBarView(section: $section, selectedHost: $selectedHost)
             ZStack {
                 LuxTheme.background
                 content
-                    .padding(28)
             }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .focusSection()
         }
+        .padding(.horizontal, 24)
+        .padding(.top, 12)
+        .padding(.bottom, 16)
         .background(LuxTheme.background.ignoresSafeArea())
         .environmentObject(settings)
         .environmentObject(store)
@@ -57,9 +60,15 @@ struct RootView: View {
         .onChange(of: settings.demoData) { _, _ in
             Task { await store.refresh() }
         }
+        .onChange(of: section) { _, newSection in
+            if newSection != .status {
+                selectedHost = nil
+            }
+        }
         .onExitCommand {
             if selectedHost != nil {
                 selectedHost = nil
+                section = .status
             }
         }
     }
@@ -67,7 +76,10 @@ struct RootView: View {
     @ViewBuilder
     private var content: some View {
         if let selectedHost, section == .status {
-            MachineDetailView(hostName: selectedHost, onBack: { self.selectedHost = nil })
+            MachineDetailView(hostName: selectedHost, onBack: {
+                self.selectedHost = nil
+                self.section = .status
+            })
         } else {
             switch section {
             case .status:
@@ -85,51 +97,88 @@ struct RootView: View {
     }
 }
 
-struct SidebarView: View {
+struct TopBarView: View {
     @Binding var section: LuxSection
+    @Binding var selectedHost: String?
     @EnvironmentObject private var store: WallboardStore
+    @FocusState private var focusedTab: LuxSection?
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
+        HStack(spacing: 20) {
             Text("LUX")
-                .font(.system(size: 34, weight: .heavy, design: .rounded))
+                .font(.system(size: 30, weight: .heavy, design: .rounded))
                 .foregroundStyle(LuxTheme.accent)
-                .padding(.horizontal, 16)
-                .padding(.top, 28)
-            if store.usingDemo {
-                Text("DEMO")
-                    .font(.system(size: 12, weight: .bold))
-                    .foregroundStyle(LuxTheme.background)
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 4)
-                    .background(LuxTheme.accent)
-                    .clipShape(Capsule())
-                    .padding(.horizontal, 16)
+                .frame(width: 110, alignment: .leading)
+
+            Spacer(minLength: 8)
+
+            HStack(spacing: 8) {
+                ForEach(LuxSection.allCases) { item in
+                    tabButton(item)
+                }
             }
-            ForEach([LuxSection.status, .network, .media, .containers]) { item in
-                sidebarButton(item)
-            }
-            Spacer()
-            sidebarButton(.settings)
-                .padding(.bottom, 24)
+            .focusSection()
+
+            Spacer(minLength: 8)
+
+            statusCluster
+                .frame(width: 280, alignment: .trailing)
         }
-        .padding(.horizontal, 12)
-        .background(LuxTheme.card.ignoresSafeArea())
+        .padding(.horizontal, 18)
+        .padding(.vertical, 10)
+        .frame(maxWidth: .infinity)
+        .background(LuxTheme.card)
+        .overlay(
+            RoundedRectangle(cornerRadius: 18)
+                .stroke(LuxTheme.border, lineWidth: 1)
+        )
+        .clipShape(RoundedRectangle(cornerRadius: 18))
+        .focusSection()
     }
 
-    private func sidebarButton(_ item: LuxSection) -> some View {
+    private func tabButton(_ item: LuxSection) -> some View {
         Button {
+            if item == .status {
+                selectedHost = nil
+            }
             section = item
         } label: {
-            HStack(spacing: 12) {
+            HStack(spacing: 8) {
                 Image(systemName: item.symbol)
-                    .font(.system(size: 20, weight: .semibold))
+                    .font(.system(size: 16, weight: .semibold))
                 Text(item.title)
-                    .font(.system(size: 22, weight: .semibold))
-                Spacer()
+                    .font(.system(size: 20, weight: .semibold))
             }
-            .foregroundStyle(section == item ? Color.white : LuxTheme.text)
         }
-        .buttonStyle(SidebarItemStyle(selected: section == item))
+        .buttonStyle(TopBarTabStyle(selected: section == item))
+        .focused(focusedTab, equals: item)
+    }
+
+    private var statusCluster: some View {
+        TimelineView(.periodic(from: .now, by: 1)) { context in
+            HStack(spacing: 12) {
+                HStack(spacing: 6) {
+                    Circle()
+                        .fill(store.usingDemo ? LuxTheme.accent : LuxTheme.good)
+                        .frame(width: 8, height: 8)
+                    Text(store.usingDemo ? "Demo" : "Live")
+                        .font(.system(size: 14, weight: .bold))
+                        .foregroundStyle(store.usingDemo ? LuxTheme.background : LuxTheme.text)
+                }
+                .padding(.horizontal, 10)
+                .padding(.vertical, 5)
+                .background(store.usingDemo ? LuxTheme.accent : LuxTheme.good.opacity(0.22))
+                .clipShape(Capsule())
+
+                VStack(alignment: .trailing, spacing: 1) {
+                    Text("Updated \(Formatters.clock(store.lastUpdated))")
+                        .font(.system(size: 13, weight: .semibold, design: .monospaced))
+                        .foregroundStyle(LuxTheme.muted)
+                    Text(Formatters.clock(context.date))
+                        .font(.system(size: 20, weight: .bold, design: .monospaced))
+                        .foregroundStyle(LuxTheme.text)
+                }
+            }
+        }
     }
 }

@@ -21,40 +21,43 @@ struct ContainersSectionView: View {
                 }
             }
             ScrollView {
-                LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 12) {
+                LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 14) {
                     ForEach(filtered) { item in
-                        HStack(spacing: 12) {
-                            RingGauge(percent: item.cpuPct ?? item.cpuPercent, label: "CPU", size: 64, line: 7)
-                            VStack(alignment: .leading, spacing: 4) {
-                                Text(item.name)
-                                    .font(.system(size: 20, weight: .semibold))
-                                    .foregroundStyle(LuxTheme.text)
-                                Text("\(Formatters.uptime(item.uptimeSeconds))  \(item.health)")
-                                    .font(.system(size: 13))
-                                    .foregroundStyle(item.healthy ? LuxTheme.good : LuxTheme.warn)
-                                HStack(spacing: 12) {
-                                    Text("Mem \(Formatters.percent(item.memPct ?? item.memPercent))")
-                                    Text("RX \(Formatters.bytes(item.netRxBytes))")
-                                    Text("TX \(Formatters.bytes(item.netTxBytes))")
-                                }
-                                .font(.system(size: 13, weight: .medium))
-                                .foregroundStyle(LuxTheme.muted)
-                                HStack(spacing: 12) {
-                                    Text("Read \(Formatters.bytes(item.blockReadBytes))")
-                                    Text("Write \(Formatters.bytes(item.blockWriteBytes))")
-                                }
-                                .font(.system(size: 13, weight: .medium))
-                                .foregroundStyle(LuxTheme.good)
-                            }
-                            Spacer()
+                        Button(action: {}) {
+                            containerRow(item)
                         }
-                        .padding(12)
-                        .background(LuxTheme.card)
-                        .overlay(RoundedRectangle(cornerRadius: 14).stroke(LuxTheme.border, lineWidth: 1))
-                        .clipShape(RoundedRectangle(cornerRadius: 14))
+                        .buttonStyle(ContainerCardStyle())
                     }
                 }
             }
+        }
+    }
+
+    private func containerRow(_ item: ContainerItem) -> some View {
+        HStack(spacing: 14) {
+            RingGauge(percent: item.cpuPct ?? item.cpuPercent, label: "CPU", size: 72, line: 8)
+            VStack(alignment: .leading, spacing: 5) {
+                Text(item.name)
+                    .font(.system(size: 22, weight: .semibold))
+                    .foregroundStyle(LuxTheme.text)
+                Text("\(Formatters.uptime(item.uptimeSeconds))  \(item.health)")
+                    .font(.system(size: 14))
+                    .foregroundStyle(item.healthy ? LuxTheme.good : LuxTheme.warn)
+                HStack(spacing: 16) {
+                    Text("Mem \(Formatters.percent(item.memPct ?? item.memPercent))")
+                    Text("RX \(Formatters.bytes(item.netRxBytes))")
+                    Text("TX \(Formatters.bytes(item.netTxBytes))")
+                }
+                .font(.system(size: 14, weight: .medium))
+                .foregroundStyle(LuxTheme.muted)
+                HStack(spacing: 16) {
+                    Text("Read \(Formatters.bytes(item.blockReadBytes))")
+                    Text("Write \(Formatters.bytes(item.blockWriteBytes))")
+                }
+                .font(.system(size: 14, weight: .medium))
+                .foregroundStyle(LuxTheme.good)
+            }
+            Spacer()
         }
     }
 

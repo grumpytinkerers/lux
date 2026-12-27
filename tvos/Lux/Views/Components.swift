@@ -21,7 +21,7 @@ struct RingGauge: View {
                     .font(.system(size: size * 0.22, weight: .bold, design: .rounded))
                     .foregroundStyle(LuxTheme.text)
                 Text(label)
-                    .font(.system(size: 12, weight: .semibold))
+                    .font(.system(size: max(12, size * 0.12), weight: .semibold))
                     .foregroundStyle(LuxTheme.muted)
             }
         }
@@ -72,7 +72,7 @@ struct LoadRings: View {
                     .foregroundStyle(LuxTheme.text)
             }
         }
-        .frame(width: 118, height: 118)
+        .frame(width: 140, height: 140)
     }
 
     private func ring(_ value: Double?, scale: Double, inset: CGFloat, color: Color) -> some View {
@@ -94,24 +94,42 @@ struct CoreDotMatrix: View {
     let cores: [HostCore]
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            ForEach(cores) { core in
-                HStack(spacing: 4) {
-                    Text(core.id.replacingOccurrences(of: "cpu", with: ""))
-                        .font(.system(size: 11, weight: .semibold, design: .monospaced))
-                        .foregroundStyle(LuxTheme.muted)
-                        .frame(width: 18, alignment: .trailing)
-                    ForEach(0..<10, id: \.self) { index in
-                        Capsule()
-                            .fill(index < filledDots(core.totalPct) ? LuxTheme.gaugeColor(core.totalPct) : LuxTheme.cardAlt)
-                            .frame(width: 7, height: 16)
+        let columns = cores.count > 8 ? 2 : 1
+        HStack(alignment: .top, spacing: 18) {
+            ForEach(0..<columns, id: \.self) { column in
+                VStack(alignment: .leading, spacing: 7) {
+                    ForEach(coresInColumn(column, columns: columns)) { core in
+                        coreRow(core)
                     }
-                    Text(Formatters.percent(core.totalPct))
-                        .font(.system(size: 11, weight: .medium, design: .monospaced))
-                        .foregroundStyle(LuxTheme.text)
-                        .frame(width: 36, alignment: .trailing)
                 }
             }
+        }
+    }
+
+    private func coresInColumn(_ column: Int, columns: Int) -> [HostCore] {
+        guard !cores.isEmpty, columns > 0 else { return [] }
+        let split = (cores.count + columns - 1) / columns
+        let start = column * split
+        let end = min(start + split, cores.count)
+        guard start < end else { return [] }
+        return Array(cores[start..<end])
+    }
+
+    private func coreRow(_ core: HostCore) -> some View {
+        HStack(spacing: 5) {
+            Text(core.id.replacingOccurrences(of: "cpu", with: ""))
+                .font(.system(size: 12, weight: .semibold, design: .monospaced))
+                .foregroundStyle(LuxTheme.muted)
+                .frame(width: 20, alignment: .trailing)
+            ForEach(0..<10, id: \.self) { index in
+                Capsule()
+                    .fill(index < filledDots(core.totalPct) ? LuxTheme.gaugeColor(core.totalPct) : LuxTheme.cardAlt)
+                    .frame(width: 9, height: 18)
+            }
+            Text(Formatters.percent(core.totalPct))
+                .font(.system(size: 12, weight: .medium, design: .monospaced))
+                .foregroundStyle(LuxTheme.text)
+                .frame(width: 40, alignment: .trailing)
         }
     }
 
@@ -124,14 +142,15 @@ struct MetricColumn: View {
     let title: String
     let value: String
     var color: Color = LuxTheme.good
+    var valueSize: CGFloat = 20
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
             Text(title)
-                .font(.system(size: 13, weight: .semibold))
+                .font(.system(size: max(13, valueSize * 0.52), weight: .semibold))
                 .foregroundStyle(LuxTheme.muted)
             Text(value)
-                .font(.system(size: 20, weight: .bold, design: .rounded))
+                .font(.system(size: valueSize, weight: .bold, design: .rounded))
                 .foregroundStyle(color)
                 .lineLimit(1)
         }

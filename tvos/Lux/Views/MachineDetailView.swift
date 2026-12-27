@@ -21,12 +21,15 @@ struct MachineDetailView: View {
                 Button("Overview", action: onBack)
                     .buttonStyle(PillButtonStyle())
             }
-            HStack(alignment: .top, spacing: 14) {
+            HStack(alignment: .top, spacing: 16) {
                 cpuPanel
+                    .frame(maxWidth: .infinity)
                 memoryPanel
+                    .frame(width: 360)
                 networkPanel
+                    .frame(width: 380)
             }
-            .frame(maxHeight: hostName == "odin" ? 360 : CGFloat.infinity)
+            .frame(maxHeight: hostName == "odin" ? 380 : CGFloat.infinity)
             if hostName == "odin" {
                 containerPanel
             }
@@ -36,22 +39,23 @@ struct MachineDetailView: View {
 
     private var cpuPanel: some View {
         SectionCard(title: "CPU") {
-            HStack(alignment: .top, spacing: 16) {
+            HStack(alignment: .top, spacing: 20) {
                 VStack(alignment: .leading, spacing: 8) {
                     Text(Formatters.percent(host?.cpuPercent))
-                        .font(.system(size: 48, weight: .heavy, design: .rounded))
+                        .font(.system(size: 52, weight: .heavy, design: .rounded))
                         .foregroundStyle(LuxTheme.text)
                     cpuFlag("SYS", host?.cpu?.sysPct, LuxTheme.sys)
                     cpuFlag("USER", host?.cpu?.userPct, LuxTheme.user)
                     cpuFlag("IOWAIT", host?.cpu?.iowaitPct, LuxTheme.iowait)
                     cpuFlag("STEAL", host?.cpu?.stealPct, LuxTheme.steal)
-                    HStack(spacing: 16) {
+                    HStack(spacing: 18) {
                         labeled("CORES", host?.coreCount.map { String(Int($0)) } ?? "n/a")
                         labeled("IDLE", Formatters.percent(host?.cpu?.idlePct))
                         labeled("UPTIME", Formatters.uptime(host?.uptimeSeconds))
                     }
                 }
                 CoreDotMatrix(cores: host?.cpu?.cores ?? [])
+                Spacer(minLength: 0)
                 LoadRings(load1: host?.load1, load5: host?.load5, load15: host?.load15, cores: host?.coreCount)
             }
         }
@@ -60,16 +64,15 @@ struct MachineDetailView: View {
     private var memoryPanel: some View {
         SectionCard(title: "Memory") {
             HStack {
-                VStack(alignment: .leading, spacing: 10) {
+                VStack(alignment: .leading, spacing: 12) {
                     labeled("FREE", Formatters.bytes(host?.mem?.freeBytes))
                     labeled("USED", Formatters.bytes(host?.mem?.usedBytes))
                     labeled("PAGE CACHE", Formatters.bytes(host?.mem?.cachedBytes))
                 }
                 Spacer()
-                DonutGauge(percent: host?.memPercent, tint: LuxTheme.good)
+                DonutGauge(percent: host?.memPercent, tint: LuxTheme.good, size: 132)
             }
         }
-        .frame(width: 320)
     }
 
     private var networkPanel: some View {
@@ -95,17 +98,16 @@ struct MachineDetailView: View {
                 }
                 .font(.system(size: 16, weight: .semibold))
                 Spacer()
-                DonutGauge(percent: networkDownShare, tint: LuxTheme.upload, size: 110)
+                DonutGauge(percent: networkDownShare, tint: LuxTheme.upload, size: 120)
             }
         }
-        .frame(width: 340)
     }
 
     private var containerPanel: some View {
         SectionCard(title: "Containers") {
             VStack(spacing: 8) {
                 ForEach(store.payload.containers.items.prefix(8)) { item in
-                    HStack(spacing: 12) {
+                    HStack(spacing: 14) {
                         RingGauge(percent: item.cpuPct ?? item.cpuPercent, label: "CPU", size: 52, line: 6)
                         VStack(alignment: .leading, spacing: 2) {
                             Text(item.name)
@@ -115,7 +117,7 @@ struct MachineDetailView: View {
                                 .font(.system(size: 13))
                                 .foregroundStyle(item.healthy ? LuxTheme.good : LuxTheme.warn)
                         }
-                        .frame(width: 220, alignment: .leading)
+                        .frame(width: 240, alignment: .leading)
                         compact("CPU", Formatters.percent(item.cpuPct ?? item.cpuPercent))
                         compact("Mem", Formatters.bytes(item.memUsedBytes ?? item.memBytes))
                         compact("Net", "\(Formatters.bytes(item.netRxBytes)) / \(Formatters.bytes(item.netTxBytes))")
@@ -152,8 +154,8 @@ struct MachineDetailView: View {
     private func compact(_ title: String, _ value: String) -> some View {
         VStack(alignment: .leading, spacing: 2) {
             Text(title).font(.system(size: 12, weight: .semibold)).foregroundStyle(LuxTheme.muted)
-            Text(value).font(.system(size: 14, weight: .semibold)).foregroundStyle(LuxTheme.good).lineLimit(1)
+            Text(value).font(.system(size: 15, weight: .semibold)).foregroundStyle(LuxTheme.good).lineLimit(1)
         }
-        .frame(width: 150, alignment: .leading)
+        .frame(minWidth: 160, alignment: .leading)
     }
 }
