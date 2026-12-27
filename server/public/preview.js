@@ -707,14 +707,14 @@ function renderMedia(payload) {
   const plex = media.plex || {};
   const seerr = media.seerr || {};
   const sab = media.sabnzbd || {};
-  const mix = media.playbackMix || media.tautulli?.streamMix || {};
+  const mix = media.playbackMix || media.tracearr?.streamMix || {};
   const active = streams.active || [];
   const recent = streams.recent || [];
   const requests = seerr.requests || [];
   const idle = active.length === 0;
   const shown = idle ? recent.slice(0, 6) : active.slice(0, 6);
-  const plays = media.tautulli?.playsByDate || [];
-  const users = streams.users || media.tautulli?.users || [];
+  const plays = media.dailyPlays || media.playsByDate || media.tracearr?.dailyPlays || media.tracearr?.playsByDate || [];
+  const users = streams.users || media.tracearr?.users || media.tracearr?.topUsers || [];
   const upcoming = media.upcoming || [...(media.sonarr?.upcoming || []), ...(media.radarr?.upcoming || [])].slice(0, 6);
   const pins = streamPins(active.concat(recent));
   const mixTotal = num(mix.total) || ((num(mix.directPlay) ?? 0) + (num(mix.directStream) ?? 0) + (num(mix.transcode) ?? 0));
@@ -722,10 +722,10 @@ function renderMedia(payload) {
   const streamCards = shown.length
     ? shown.map((stream) => `<div class="stream-card ${idle ? "recent" : ""}">
         <div class="stream-top"><strong>${escapeHtml(stream.title || "Untitled")}</strong><span class="status-pill ${/transcode/i.test(stream.playback || "") ? "warn" : ""}">${escapeHtml(playbackBadge(stream))}</span></div>
-        <div class="sub">${escapeHtml(stream.user || "Unknown")}  ${escapeHtml(stream.client || "")}  ${formatMbps(stream.bitrateMbps)}</div>
+        <div class="sub">${escapeHtml(stream.user || "Unknown")}  ${escapeHtml(stream.client || "")}  ${formatMbps(stream.bitrateMbps)}${stream.city || stream.country ? `  ${escapeHtml([stream.city, stream.country].filter(Boolean).join(", "))}` : ""}</div>
         ${usageBar(stream.progressPercent, PALETTE.cyan)}
       </div>`).join("")
-    : `<div class="stream-card recent"><strong>No recent playback</strong><div class="sub">Waiting for the next Plex session.</div></div>`;
+    : `<div class="stream-card recent"><strong>No recent playback</strong><div class="sub">Waiting for the next Tracearr session.</div></div>`;
   return `<div class="preview-head">
       <h2>Media</h2>
       <div style="color:${PALETTE.mint}">${streams.activeCount ?? active.length} active  ${formatMbps(streams.totalMbps)}</div>
@@ -770,7 +770,7 @@ function renderMedia(payload) {
         <div class="sub">Sonarr ${media.sonarr?.seriesCount ?? 0} series  Radarr ${media.radarr?.movieCount ?? 0} movies  Tdarr ${media.tdarr?.queue ?? 0}</div>
       </article>
       <article class="media-card">
-        <div class="muted">Playback mix 14d</div>
+        <div class="muted">Playback mix 14d  Tracearr</div>
         <div class="donut-wrap compact">
           ${donut(directPct, PALETTE.mint)}
           <div>
@@ -783,22 +783,22 @@ function renderMedia(payload) {
     </div>
     <div class="media-mid">
       <article class="media-card">
-        <div class="muted">14-day play activity</div>
+        <div class="muted">14-day play activity  Tracearr</div>
         ${stackedPlayBars(plays)}
       </article>
       <article class="media-card">
-        <div class="muted ${idle ? "idle-label" : ""}">${idle ? "Top Plex users  idle" : "Top Plex users"}</div>
+        <div class="muted ${idle ? "idle-label" : ""}">${idle ? "Top Plex users  idle  Tracearr" : "Top Plex users  Tracearr"}</div>
         ${horizontalBars(users.slice(0, 6).map((user, index) => ({
           name: user.name,
           value: user.plays,
           display: `${user.plays ?? 0}  ${formatHours(user.duration)}`,
           tint: [PALETTE.cyan, PALETTE.violet, PALETTE.mint, PALETTE.amber, PALETTE.magenta][index % 5],
-        })), "No user stats.")}
+        })), "No Tracearr user stats.")}
       </article>
     </div>
     <div class="media-bot">
       <article class="media-card">
-        <div class="muted">${idle ? "Recently watched" : "Now playing"}</div>
+        <div class="muted">${idle ? "Recently watched  Tracearr" : "Now playing  Tracearr"}</div>
         <div class="stream-list ${idle ? "idle" : ""}">${streamCards}</div>
         ${pins.length ? `<div class="muted" style="margin-top:12px">Stream map</div>${streamMap(pins)}` : ""}
       </article>

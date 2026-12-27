@@ -114,8 +114,8 @@ describe("collector and api shaping", () => {
       if (url.includes("plex:32400")) {
         return jsonResponse({ MediaContainer: { size: 1 } });
       }
-      if (url.includes("tautulli")) {
-        return jsonResponse({ response: { data: { stream_count: 1 } } });
+      if (url.includes("/api/v1/public/users")) {
+        return jsonResponse({ data: [{ username: "David", sessionCount: 42 }] });
       }
       if (url.includes("/api/v1/results/latest")) {
         return jsonResponse({ data: { id: 9, download: 125000000, upload: 25000000, ping: 8.2, status: "completed", created_at: "2026-12-27 11:00:00" } });
@@ -205,7 +205,7 @@ describe("collector and api shaping", () => {
   it("shapes expanded host, container, lan, adguard, and media collector fields", async () => {
     updateSource("influxdb", { fields: { token: "influx-token" } });
     updateSource("seerr", { fields: { apiKey: "seerr-key" } });
-    updateSource("tautulli", { fields: { apiKey: "tautulli-key" } });
+    updateSource("tracearr", { fields: { token: "tracearr-token" } });
     updateSource("adguard", { fields: { username: "admin", password: "adguard-pass" } });
     updateSource("sleipnir", { fields: { apiKey: "sleipnir-key" } });
     updateSource("tdarr", { fields: { apiKey: "tdarr-key" } });
@@ -362,14 +362,11 @@ describe("collector and api shaping", () => {
           ],
         });
       }
-      if (url.includes("cmd=get_users")) {
-        return jsonResponse({ response: { data: [{ friendly_name: "David", plays: 42, duration: 9000 }] } });
+      if (url.includes("/api/v1/public/users") || url.includes("/api/v2/public/users")) {
+        return jsonResponse({ data: [{ id: "u1", username: "David", sessionCount: 42, plays: 42 }] });
       }
-      if (url.includes("cmd=get_home_stats")) {
-        return jsonResponse({ response: { data: { top_users: [{ user: "David", total_plays: 42 }] } } });
-      }
-      if (url.includes("cmd=get_activity")) {
-        return jsonResponse({ response: { data: { stream_count: 0, sessions: [] } } });
+      if (url.includes("/api/v1/public/history") || url.includes("/api/v2/public/history")) {
+        return jsonResponse({ data: [{ mediaType: "movie", mediaTitle: "Arrival", startedAt: "2026-12-27T10:00:00Z", user: { username: "David" }, durationMs: 9000_000 }] });
       }
       if (url.includes("/api/v2/get-nodes")) {
         return jsonResponse([{ workers: [{ fps: 48 }, { fps: 36 }] }]);

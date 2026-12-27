@@ -5,8 +5,10 @@ import {
   shapeArrLibrary,
   shapeMediaPipeline,
   shapePlexLibrary,
-  shapeTautulliPlays,
-  shapeTautulliStreamMix,
+  shapeStreams,
+  shapeTracearrDailyPlays,
+  shapeTracearrStreamMix,
+  shapeTracearrUsers,
 } from "../src/lib/dashboard.js";
 import { setFetch } from "../src/lib/http.js";
 import { updateSource } from "../src/lib/settings.js";
@@ -18,6 +20,8 @@ function jsonResponse(body: unknown, status = 200): Response {
     headers: { "Content-Type": "application/json" },
   });
 }
+
+const NOW = new Date("2026-12-27T12:00:00Z");
 
 describe("media collector shaping", () => {
   it("shapes Plex library counts and recently added titles", () => {
@@ -55,40 +59,45 @@ describe("media collector shaping", () => {
     expect(shaped.recentlyAdded[0]?.addedAt).toMatch(/^\d{4}-\d{2}-\d{2}T/);
   });
 
-  it("shapes Tautulli 14-day plays and stream-type mix", () => {
-    const plays = shapeTautulliPlays({
-      response: {
-        data: {
-          categories: Array.from({ length: 16 }, (_, index) => `2026-12-${String(index + 12).padStart(2, "0")}`),
-          series: [
-            { name: "Movies", data: Array.from({ length: 16 }, (_, index) => index) },
-            { name: "TV", data: Array.from({ length: 16 }, (_, index) => index + 2) },
-            { name: "Music", data: Array.from({ length: 16 }, () => 1) },
-          ],
-        },
-      },
-    });
+  it("shapes Tracearr 14-day plays from activity and history", () => {
+    const activity = {
+      plays: Array.from({ length: 14 }, (_, index) => ({
+        date: `2026-12-${String(index + 14).padStart(2, "0")} 00:00:00`,
+        count: 8,
+      })),
+      quality: { directPlay: 10, directStream: 3, transcode: 4, total: 17 },
+    };
+    const history = {
+      data: [
+        { mediaType: "movie", startedAt: "2026-12-14T10:00:00Z", videoDecision: "directplay" },
+        { mediaType: "episode", startedAt: "2026-12-14T11:00:00Z", videoDecision: "transcode" },
+        { media_type: "movie", started_at: "2026-12-27T08:00:00Z", video_decision: "copy" },
+      ],
+    };
+    const plays = shapeTracearrDailyPlays(activity, history, null, 14, NOW);
     expect(plays).toHaveLength(14);
     expect(plays[0]?.date).toBe("2026-12-14");
-    expect(plays[13]?.movies).toBe(15);
-    expect(plays[13]?.tv).toBe(17);
-    expect(plays[13]?.total).toBe(33);
+    expect(plays[0]?.movies).toBe(1);
+    expect(plays[0]?.tv).toBe(1);
+    expect(plays[0]?.total).toBe(8);
+    expect(plays[13]?.date).toBe("2026-12-27");
+    expect(plays[13]?.movies).toBe(1);
 
-    const mix = shapeTautulliStreamMix({
-      response: {
-        data: {
-          categories: ["2026-12-26", "2026-12-27"],
-          series: [
-            { name: "Direct Play", data: [4, 6] },
-            { name: "Direct Stream", data: [1, 2] },
-            { name: "Transcode", data: [3, 1] },
-          ],
-        },
-      },
-    });
-    expect(mix).toEqual({ directPlay: 10, directStream: 3, transcode: 4, total: 17 });
+    const mix = shapeTracearrStreamMix(activity, history);
+    expect(mix.directPlay).toBe(1);
+    expect(mix.directStream).toBe(1);
+    expect(mix.transcode).toBe(1);
+    expect(mix.total).toBe(3);
+  });
 
-    const fallback = shapeTautulliStreamMix(null, [
+  it("falls back to Tracearr activity quality and users when history is missing", () => {
+    const mix = shapeTracearrStreamMix(
+      { quality: { direct_play: 9, direct_stream: 2, transcodes: 5 } },
+      null,
+    );
+    expect(mix).toMatchObject({ directPlay: 9, directStream: 2, transcode: 5, total: 16 });
+
+    const fallback = shapeTracearrStreamMix(null, null, [
       { playback: "direct play" },
       { playback: "transcode" },
       { playback: "direct stream" },
@@ -96,7 +105,101 @@ describe("media collector shaping", () => {
     expect(fallback.directPlay).toBe(1);
     expect(fallback.directStream).toBe(1);
     expect(fallback.transcode).toBe(1);
-    expect(fallback.total).toBe(3);
+
+    const users = shapeTracearrUsers(
+      { data: [{ username: "David", sessionCount: 42 }, { displayName: "Freya", plays: 11 }] },
+      null,
+      null,
+    );
+    expect(users[0]?.name).toBe("David");
+    expect(users[0]?.plays).toBe(42);
+    expect(users[1]?.name).toBe("Freya");
+  });
+
+  it("aggregates Tracearr history into daily plays, mix, users, and geo streams", () => {
+    const history = {
+      data: [
+        {
+          id: "h1",
+          mediaType: "movie",
+          mediaTitle: "Arrival",
+          startedAt: "2026-12-20T21:00:00Z",
+          durationMs: 7_200_000,
+          videoDecision: "directplay",
+          user: { username: "David" },
+          geoLat: 51.5,
+          geoLon: -0.12,
+          geoCity: "London",
+          geoCountry: "GB",
+        },
+        {
+          id: "h2",
+          media_type: "episode",
+          media_title: "E5",
+          show_title: "Severance",
+          started_at: "2026-12-21T21:00:00Z",
+          duration_ms: 3_600_000,
+          video_decision: "transcode",
+          user: { username: "Freya" },
+          location: { city: "Manchester", country: "GB", lat: 53.48, lon: -2.24 },
+        },
+        {
+          id: "h3",
+          mediaType: "movie",
+          mediaTitle: "Heat",
+          startedAt: "2026-12-21T22:00:00Z",
+          durationMs: 5_400_000,
+          isTranscode: false,
+          videoDecision: "copy",
+          user: { username: "David" },
+        },
+      ],
+    };
+    const plays = shapeTracearrDailyPlays(null, history, null, 14, NOW);
+    expect(plays.find((day) => day.date === "2026-12-20")?.movies).toBe(1);
+    expect(plays.find((day) => day.date === "2026-12-21")?.tv).toBe(1);
+    expect(plays.find((day) => day.date === "2026-12-21")?.movies).toBe(1);
+
+    const users = shapeTracearrUsers(null, null, history);
+    expect(users[0]?.name).toBe("David");
+    expect(users[0]?.plays).toBe(2);
+    expect(users[0]?.duration).toBe(12_600);
+    expect(users[1]?.name).toBe("Freya");
+
+    const streams = shapeStreams(
+      {
+        data: [
+          {
+            id: "s1",
+            username: "David",
+            mediaTitle: "Arrival",
+            player: "Apple TV",
+            state: "playing",
+            videoDecision: "directplay",
+            bitrate: 18000,
+            progressMs: 1_800_000,
+            durationMs: 7_200_000,
+            geoLat: 51.5,
+            geoLon: -0.12,
+            geoCity: "London",
+            geoCountry: "GB",
+          },
+        ],
+        summary: { total: 1, totalBitrate: "18.0 Mbps" },
+      },
+      null,
+      history,
+      null,
+      { history14d: history },
+    );
+    expect(streams.active[0]?.playback).toBe("direct play");
+    expect(streams.active[0]?.city).toBe("London");
+    expect(streams.active[0]?.lat).toBe(51.5);
+    expect(streams.active[0]?.progressPercent).toBe(25);
+    expect(streams.recent[0]?.city).toBe("London");
+    expect(streams.recent[1]?.title).toBe("Severance - E5");
+    expect(streams.recent[1]?.city).toBe("Manchester");
+    expect(streams.users[0]?.name).toBe("David");
   });
 
   it("shapes Sonarr and Radarr library counts plus a 7-day calendar", () => {
@@ -213,9 +316,10 @@ describe("media collector live extras", () => {
     shutdown();
   });
 
-  it("collects Plex, Tautulli, Arr, Seerr, and SABnzbd media extras", async () => {
+  it("collects Plex, Tracearr, Arr, Seerr, and SABnzbd media extras without calling Tautulli", async () => {
     updateSource("plex", { fields: { token: "plex-token" } });
     updateSource("tautulli", { fields: { apiKey: "tautulli-key" } });
+    updateSource("tracearr", { fields: { token: "tracearr-token" } });
     updateSource("seerr", { fields: { apiKey: "seerr-key" } });
     updateSource("sonarr", { fields: { apiKey: "sonarr-key" } });
     updateSource("radarr", { fields: { apiKey: "radarr-key" } });
@@ -248,40 +352,65 @@ describe("media collector live extras", () => {
       if (url.includes("/status/sessions")) {
         return jsonResponse({ MediaContainer: { size: 0 } });
       }
-      if (url.includes("cmd=get_plays_by_date")) {
+      if (url.includes("/api/v1/public/activity")) {
         return jsonResponse({
-          response: {
-            data: {
-              categories: Array.from({ length: 14 }, (_, index) => `2026-12-${String(index + 14).padStart(2, "0")}`),
-              series: [
-                { name: "Movies", data: Array.from({ length: 14 }, () => 3) },
-                { name: "TV", data: Array.from({ length: 14 }, () => 5) },
-              ],
-            },
-          },
+          plays: Array.from({ length: 30 }, (_, index) => ({
+            date: `2026-12-${String((index % 27) + 1).padStart(2, "0")} 00:00:00`,
+            count: 8,
+          })),
+          quality: { directPlay: 17, directStream: 3, transcode: 7, total: 27 },
         });
       }
-      if (url.includes("cmd=get_plays_by_stream_type")) {
+      if (url.includes("/api/v1/public/history") || url.includes("/api/v2/public/history")) {
         return jsonResponse({
-          response: {
-            data: {
-              series: [
-                { name: "Direct Play", data: [8, 9] },
-                { name: "Direct Stream", data: [2, 1] },
-                { name: "Transcode", data: [3, 4] },
-              ],
-            },
-          },
+          data: Array.from({ length: 14 }, (_, index) => ({
+            id: `h${index}`,
+            mediaType: index % 2 === 0 ? "movie" : "episode",
+            mediaTitle: index % 2 === 0 ? "Arrival" : "E5",
+            showTitle: index % 2 === 0 ? null : "Severance",
+            startedAt: `2026-12-${String(index + 14).padStart(2, "0")}T12:00:00Z`,
+            durationMs: 3_600_000,
+            videoDecision: index % 3 === 0 ? "transcode" : index % 3 === 1 ? "directplay" : "copy",
+            user: { username: index % 2 === 0 ? "David" : "Freya" },
+            geoCity: "London",
+            geoCountry: "GB",
+            geoLat: 51.5,
+            geoLon: -0.12,
+          })),
+          meta: { total: 14, page: 1, pageSize: 100 },
         });
       }
-      if (url.includes("cmd=get_users")) {
-        return jsonResponse({ response: { data: [{ friendly_name: "David", plays: 42, duration: 9000 }] } });
+      if (url.includes("/api/v1/public/streams") || url.includes("/api/v2/public/streams")) {
+        return jsonResponse({
+          data: [
+            {
+              id: "s1",
+              username: "David",
+              mediaTitle: "Arrival",
+              player: "Apple TV",
+              state: "playing",
+              videoDecision: "directplay",
+              bitrate: 18000,
+              geoLat: 51.5,
+              geoLon: -0.12,
+              geoCity: "London",
+              geoCountry: "GB",
+            },
+          ],
+          summary: { total: 1, totalBitrate: "18.0 Mbps" },
+        });
       }
-      if (url.includes("cmd=get_home_stats")) {
-        return jsonResponse({ response: { data: { top_users: [{ user: "David", total_plays: 42 }] } } });
+      if (url.includes("/api/v1/public/users")) {
+        return jsonResponse({ data: [{ username: "David", sessionCount: 42 }], meta: { total: 1, page: 1, pageSize: 100 } });
       }
-      if (url.includes("cmd=get_activity")) {
-        return jsonResponse({ response: { data: { stream_count: 0, sessions: [] } } });
+      if (url.includes("/api/v2/public/users") && url.includes("/stats")) {
+        return jsonResponse({ user_id: "u1", windows: { last_30: { plays: 42, watch_time_ms: 9_000_000 } } });
+      }
+      if (url.includes("/api/v2/public/users")) {
+        return jsonResponse({ data: [{ id: "u1", username: "David", identity_name: "David" }], meta: { nextCursor: null } });
+      }
+      if (url.includes("/api/v1/public/stats")) {
+        return jsonResponse({ error: "missing" }, 404);
       }
       if (url.includes("/api/v1/request/count")) {
         return jsonResponse({ pending: 1, approved: 2, processing: 1, available: 4, total: 8, movie: 5, tv: 3 });
@@ -340,9 +469,12 @@ describe("media collector live extras", () => {
 
     const snap = await collectSnapshot();
     const dash = snap.dashboard as {
+      streams: { active: Array<{ title: string; city: string; lat: number }>; users: Array<{ name: string; plays: number }> };
       media: {
         plex: { movies: number; shows: number; episodes: number; recentlyAdded: Array<{ title: string }> };
-        tautulli: { playsByDate: Array<{ movies: number; tv: number; total: number }>; streamMix: { directPlay: number; transcode: number; total: number } };
+        dailyPlays: Array<{ movies: number; tv: number; total: number }>;
+        playbackMix: { directPlay: number; transcode: number; total: number };
+        tracearr: { playsByDate: Array<{ total: number }>; streamMix: { directPlay: number; transcode: number }; users: Array<{ name: string }> };
         seerr: { movie: number; tv: number; requests: Array<{ createdAt: string; title: string }> };
         sonarr: { seriesCount: number; episodeFileCount: number; upcoming: Array<{ title: string }> };
         radarr: { movieCount: number; sizeOnDiskBytes: number; upcoming: Array<{ title: string }> };
@@ -353,19 +485,25 @@ describe("media collector live extras", () => {
 
     expect(seen.some((url) => url.includes("/library/sections"))).toBe(true);
     expect(seen.some((url) => url.includes("/library/recentlyAdded"))).toBe(true);
-    expect(seen.some((url) => url.includes("cmd=get_plays_by_date"))).toBe(true);
-    expect(seen.some((url) => url.includes("cmd=get_plays_by_stream_type"))).toBe(true);
+    expect(seen.some((url) => url.includes("/api/v1/public/activity"))).toBe(true);
+    expect(seen.some((url) => url.includes("/api/v1/public/history"))).toBe(true);
+    expect(seen.some((url) => url.includes("/api/v1/public/users"))).toBe(true);
     expect(seen.some((url) => url.includes("/api/v3/series"))).toBe(true);
     expect(seen.some((url) => url.includes("/api/v3/movie"))).toBe(true);
     expect(seen.some((url) => url.includes("mode=history"))).toBe(true);
+    expect(seen.some((url) => url.includes("tautulli"))).toBe(false);
+    expect(snap.sources.tautulli).toBeUndefined();
     expect(dash.media.plex.movies).toBe(412);
     expect(dash.media.plex.shows).toBe(86);
     expect(dash.media.plex.episodes).toBe(1840);
     expect(dash.media.plex.recentlyAdded[0]?.title).toBe("Arrival");
-    expect(dash.media.tautulli.playsByDate).toHaveLength(14);
-    expect(dash.media.tautulli.playsByDate[0]?.total).toBe(8);
-    expect(dash.media.tautulli.streamMix.directPlay).toBe(17);
-    expect(dash.media.tautulli.streamMix.transcode).toBe(7);
+    expect(dash.media.dailyPlays).toHaveLength(14);
+    expect(dash.media.dailyPlays.some((day) => day.total > 0)).toBe(true);
+    expect(dash.media.playbackMix.total).toBeGreaterThan(0);
+    expect(dash.media.tracearr.users[0]?.name).toBeTruthy();
+    expect(dash.streams.active[0]?.title).toBe("Arrival");
+    expect(dash.streams.active[0]?.city).toBe("London");
+    expect(dash.streams.active[0]?.lat).toBe(51.5);
     expect(dash.media.seerr.movie).toBe(5);
     expect(dash.media.seerr.tv).toBe(3);
     expect(dash.media.seerr.requests[0]?.title).toBe("Heat 2");

@@ -294,7 +294,6 @@ async function collectLiveSources(): Promise<{
     ["sabnzbd", "SABnzbd", sabnzbdPath()],
     ["tdarr", "Tdarr", "/api/v2/status"],
     ["plex", "Plex", plexSessionsPath()],
-    ["tautulli", "Tautulli", tautulliPath()],
     ["tracearr", "Tracearr", "/api/v1/public/streams"],
     ["immich", "Immich", "/api/server/statistics"],
     ["maintainerr", "Maintainerr", "/api/health"],
@@ -385,11 +384,6 @@ function plexSessionsPath(): string {
   return plexTokenPath("/status/sessions");
 }
 
-function tautulliPath(cmd = "get_activity", extra = ""): string {
-  const key = loadSettings().sources.tautulli?.secrets.apiKey ?? "";
-  return `/api/v2?apikey=${encodeURIComponent(key)}&cmd=${encodeURIComponent(cmd)}${extra}`;
-}
-
 function calendarWindow(): { start: string; end: string } {
   const start = new Date();
   const end = new Date(start.getTime() + 7 * 24 * 60 * 60 * 1000);
@@ -468,10 +462,47 @@ function shapeContainers(live: unknown, statsById: Record<string, unknown>, meas
   };
 }
 
+function daysAgoDate(days: number): string {
+  const date = new Date();
+  date.setUTCDate(date.getUTCDate() - (days - 1));
+  return date.toISOString().slice(0, 10);
+}
+
+async function extraJsonPages(id: string, path: string, maxPages = 3): Promise<unknown> {
+  const first = await extraJson(id, path);
+  if (!first) return first;
+  const wrap = asRecord(first);
+  if (!wrap) return first;
+  const rows = asArray(wrap.data);
+  const meta = asRecord(wrap.meta) ?? {};
+  const total = Number(meta.total);
+  let page = 2;
+  while (page <= maxPages && Number.isFinite(total) && rows.length < total && !meta.nextCursor) {
+    const nextPath = path.includes("?") ? `${path}&page=${page}` : `${path}?page=${page}`;
+    const next = await extraJson(id, nextPath);
+    const nextRows = asArray(asRecord(next)?.data);
+    if (!nextRows.length) break;
+    rows.push(...nextRows);
+    page += 1;
+  }
+  let cursor = str(meta.nextCursor);
+  let cursorPages = 1;
+  while (cursor && cursorPages < maxPages) {
+    const nextPath = `${path}${path.includes("?") ? "&" : "?"}cursor=${encodeURIComponent(cursor)}`;
+    const next = await extraJson(id, nextPath);
+    const nextWrap = asRecord(next);
+    const nextRows = asArray(nextWrap?.data);
+    if (!nextRows.length) break;
+    rows.push(...nextRows);
+    cursor = str(asRecord(nextWrap?.meta)?.nextCursor);
+    cursorPages += 1;
+  }
+  return { ...wrap, data: rows };
+}
+
 function shapeMedia(live: Record<string, unknown>) {
   return {
     plex: live.plex ?? null,
-    tautulli: live.tautulli ?? null,
     tracearr: live.tracearr ?? null,
     seerr: live.seerr ?? null,
     sonarr: live.sonarr ?? null,
@@ -497,21 +528,24 @@ export async function collectSnapshot(): Promise<Snapshot> {
     : "/chart.json?range=24h";
 
   const calendar = calendarWindow();
+  const historyStart = daysAgoDate(14);
   const [
     sleipnirHistory,
     xyopsAlerts,
     xyopsServers,
     tracearrHistory,
+    tracearrHistory14d,
+    tracearrHistoryV2,
     tracearrV2,
+    tracearrActivity,
+    tracearrUsers,
+    tracearrUsersV2,
+    tracearrStatsDaily,
     gluetunVpn,
     dockerStats,
     seerrRequests,
-    tautulliUsers,
-    tautulliStats,
     tdarrNodes,
     plexLibrary,
-    tautulliPlays,
-    tautulliStreamTypes,
     sabHistory,
     sonarrSeries,
     sonarrCalendar,
@@ -522,22 +556,32 @@ export async function collectSnapshot(): Promise<Snapshot> {
     extraJson("xyops", "/api/app/get_active_alerts/v1"),
     extraJson("xyops", "/api/app/get_servers/v1"),
     extraJson("tracearr", "/api/v1/public/history?pageSize=20"),
+    extraJsonPages("tracearr", `/api/v1/public/history?pageSize=100&startDate=${historyStart}`),
+    extraJsonPages("tracearr", "/api/v2/public/history?pageSize=100"),
     extraJson("tracearr", "/api/v2/public/streams"),
+    extraJson("tracearr", "/api/v1/public/activity?period=month"),
+    extraJson("tracearr", "/api/v1/public/users?pageSize=100"),
+    extraJson("tracearr", "/api/v2/public/users?pageSize=100"),
+    extraJson("tracearr", "/api/v1/public/stats/daily"),
     extraJson("gluetun", "/v1/vpn/status"),
     collectDockerStats(livePack.live.docker),
     extraJson("seerr", "/api/v1/request?take=20&skip=0&sort=added"),
-    extraJson("tautulli", tautulliPath("get_users")),
-    extraJson("tautulli", tautulliPath("get_home_stats")),
     extraJson("tdarr", "/api/v2/get-nodes"),
     collectPlexLibrary(),
-    extraJson("tautulli", tautulliPath("get_plays_by_date", "&time_range=14")),
-    extraJson("tautulli", tautulliPath("get_plays_by_stream_type", "&time_range=14")),
     extraJson("sabnzbd", sabnzbdHistoryPath()),
     extraJson("sonarr", "/api/v3/series"),
     extraJson("sonarr", `/api/v3/calendar?start=${calendar.start}&end=${calendar.end}&includeSeries=true`),
     extraJson("radarr", "/api/v3/movie"),
     extraJson("radarr", `/api/v3/calendar?start=${calendar.start}&end=${calendar.end}`),
   ]);
+  const userIds = asArray(asRecord(tracearrUsersV2)?.data)
+    .map((item) => str(asRecord(item)?.id))
+    .filter(Boolean)
+    .slice(0, 8);
+  const tracearrUserStats = (
+    await Promise.all(userIds.map((id) => extraJson("tracearr", `/api/v2/public/users/${encodeURIComponent(id)}/stats`)))
+  ).filter(Boolean);
+  const historyWindow = tracearrHistory14d ?? tracearrHistoryV2 ?? tracearrHistory;
 
   const hosts = shapeHosts(influx.measurements);
   const network = shapeNetwork(influx.measurements, livePack.live);
@@ -568,19 +612,22 @@ export async function collectSnapshot(): Promise<Snapshot> {
   const streams = shapeStreams(
     livePack.live.tracearr,
     tracearrV2,
-    tracearrHistory,
-    livePack.live.tautulli,
+    tracearrHistory ?? tracearrHistoryV2,
     livePack.live.plex,
-    { users: tautulliUsers, homeStats: tautulliStats },
+    { users: tracearrUsers, usersV2: tracearrUsersV2, userStats: tracearrUserStats, history14d: historyWindow },
   );
   const pipeline = shapeMediaPipeline(livePack.live, {
     seerrRequests,
     tdarrNodes,
     plexLibrary,
-    tautulliPlays,
-    tautulliStreamTypes,
-    tautulliUsers: streams.users,
-    tautulliRecent: streams.recent,
+    tracearrActivity,
+    tracearrHistory,
+    tracearrHistory14d: historyWindow,
+    tracearrUsers,
+    tracearrUsersV2,
+    tracearrUserStats,
+    tracearrStatsDaily,
+    tracearrRecent: streams.recent,
     sabHistory,
     sonarrSeries,
     sonarrCalendar,

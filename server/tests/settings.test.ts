@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import request from "supertest";
+import { kvGet, kvSet } from "../src/lib/db.js";
 import { loadSettings } from "../src/lib/settings.js";
 import { boot, cookieHeader, shutdown, TEST_PASS, TEST_USER } from "./helpers.js";
 
@@ -127,5 +128,24 @@ describe("settings", () => {
     const dash = await request(app).get("/api/v1/dashboard");
     expect(dash.status).toBe(200);
     expect(dash.body.logoText).toBe("Valhal Network");
+  });
+
+  it("loads saved settings that still contain a tautulli source key", async () => {
+    const current = JSON.parse(kvGet("settings") || "{}") as { sources?: Record<string, unknown> };
+    current.sources = {
+      ...(current.sources ?? {}),
+      tautulli: {
+        enabled: true,
+        baseUrl: "http://tautulli:8181",
+        pollIntervalSeconds: 30,
+        secrets: { apiKey: "legacy-tautulli-key" },
+        extras: {},
+      },
+    };
+    kvSet("settings", JSON.stringify(current));
+    const loaded = loadSettings();
+    expect(loaded.sources.tracearr?.baseUrl).toBe("http://tracearr:3000");
+    expect(loaded.sources.tautulli?.baseUrl).toBe("http://tautulli:8181");
+    expect(loaded.sources.plex?.baseUrl).toBe("http://plex:32400");
   });
 });

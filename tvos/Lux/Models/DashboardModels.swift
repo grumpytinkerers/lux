@@ -1370,28 +1370,45 @@ struct StreamMix: Codable, Hashable {
     }
 }
 
-struct TautulliMediaInfo: Codable, Hashable {
+struct TracearrMediaInfo: Codable, Hashable {
+    var dailyPlays: [PlayDay]
     var playsByDate: [PlayDay]
     var streamMix: StreamMix
     var users: [PlexUserStat]
+    var topUsers: [PlexUserStat]
     var recent: [StreamItem]
 
     enum CodingKeys: String, CodingKey {
-        case playsByDate, streamMix, users, recent
+        case dailyPlays, playsByDate, streamMix, users, topUsers, recent
     }
 
-    init(playsByDate: [PlayDay] = [], streamMix: StreamMix = StreamMix(), users: [PlexUserStat] = [], recent: [StreamItem] = []) {
-        self.playsByDate = playsByDate
+    init(
+        dailyPlays: [PlayDay] = [],
+        playsByDate: [PlayDay] = [],
+        streamMix: StreamMix = StreamMix(),
+        users: [PlexUserStat] = [],
+        topUsers: [PlexUserStat] = [],
+        recent: [StreamItem] = []
+    ) {
+        self.dailyPlays = dailyPlays.isEmpty ? playsByDate : dailyPlays
+        self.playsByDate = playsByDate.isEmpty ? self.dailyPlays : playsByDate
         self.streamMix = streamMix
-        self.users = users
+        self.users = users.isEmpty ? topUsers : users
+        self.topUsers = topUsers.isEmpty ? self.users : topUsers
         self.recent = recent
     }
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
-        playsByDate = Decode.value(c, .playsByDate, [])
+        let decodedDaily = Decode.value(c, .dailyPlays, [PlayDay]())
+        let decodedPlays = Decode.value(c, .playsByDate, [PlayDay]())
+        dailyPlays = decodedDaily.isEmpty ? decodedPlays : decodedDaily
+        playsByDate = decodedPlays.isEmpty ? dailyPlays : decodedPlays
         streamMix = Decode.value(c, .streamMix, StreamMix())
-        users = Decode.value(c, .users, [])
+        let decodedUsers = Decode.value(c, .users, [PlexUserStat]())
+        let decodedTop = Decode.value(c, .topUsers, [PlexUserStat]())
+        users = decodedUsers.isEmpty ? decodedTop : decodedUsers
+        topUsers = decodedTop.isEmpty ? users : decodedTop
         recent = Decode.value(c, .recent, [])
     }
 }
@@ -1403,12 +1420,13 @@ struct MediaPipeline: Codable, Hashable {
     var sonarr: ArrInfo
     var radarr: ArrInfo
     var plex: PlexLibraryInfo
-    var tautulli: TautulliMediaInfo
+    var tracearr: TracearrMediaInfo
+    var dailyPlays: [PlayDay]
     var playbackMix: StreamMix
     var upcoming: [UpcomingItem]
 
     enum CodingKeys: String, CodingKey {
-        case sabnzbd, tdarr, seerr, sonarr, radarr, plex, tautulli, playbackMix, upcoming
+        case sabnzbd, tdarr, seerr, sonarr, radarr, plex, tracearr, dailyPlays, playsByDate, playbackMix, upcoming
     }
 
     init(
@@ -1418,7 +1436,8 @@ struct MediaPipeline: Codable, Hashable {
         sonarr: ArrInfo = ArrInfo(),
         radarr: ArrInfo = ArrInfo(),
         plex: PlexLibraryInfo = PlexLibraryInfo(),
-        tautulli: TautulliMediaInfo = TautulliMediaInfo(),
+        tracearr: TracearrMediaInfo = TracearrMediaInfo(),
+        dailyPlays: [PlayDay] = [],
         playbackMix: StreamMix = StreamMix(),
         upcoming: [UpcomingItem] = []
     ) {
@@ -1428,8 +1447,9 @@ struct MediaPipeline: Codable, Hashable {
         self.sonarr = sonarr
         self.radarr = radarr
         self.plex = plex
-        self.tautulli = tautulli
-        self.playbackMix = playbackMix.total == 0 ? tautulli.streamMix : playbackMix
+        self.tracearr = tracearr
+        self.dailyPlays = dailyPlays.isEmpty ? tracearr.dailyPlays : dailyPlays
+        self.playbackMix = playbackMix.total == 0 ? tracearr.streamMix : playbackMix
         self.upcoming = upcoming
     }
 
@@ -1441,8 +1461,11 @@ struct MediaPipeline: Codable, Hashable {
         sonarr = Decode.value(c, .sonarr, ArrInfo())
         radarr = Decode.value(c, .radarr, ArrInfo())
         plex = Decode.value(c, .plex, PlexLibraryInfo())
-        tautulli = Decode.value(c, .tautulli, TautulliMediaInfo())
-        playbackMix = Decode.value(c, .playbackMix, tautulli.streamMix)
+        tracearr = Decode.value(c, .tracearr, TracearrMediaInfo())
+        let decodedDaily = Decode.value(c, .dailyPlays, [PlayDay]())
+        let decodedPlays = Decode.value(c, .playsByDate, [PlayDay]())
+        dailyPlays = decodedDaily.isEmpty ? (decodedPlays.isEmpty ? tracearr.dailyPlays : decodedPlays) : decodedDaily
+        playbackMix = Decode.value(c, .playbackMix, tracearr.streamMix)
         upcoming = Decode.value(c, .upcoming, sonarr.upcoming + radarr.upcoming)
     }
 }

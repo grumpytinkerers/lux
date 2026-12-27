@@ -124,10 +124,10 @@ struct MediaSectionView: View {
     }
 
     private var playbackMixCard: some View {
-        let mix = store.payload.media.playbackMix.total > 0 ? store.payload.media.playbackMix : store.payload.media.tautulli.streamMix
+        let mix = store.payload.media.playbackMix.total > 0 ? store.payload.media.playbackMix : store.payload.media.tracearr.streamMix
         let direct = mix.directPlay + mix.directStream
         let percent = mix.total > 0 ? (Double(direct) / Double(mix.total)) * 100 : 0
-        return SectionCard(title: "Playback mix 14d") {
+        return SectionCard(title: "Playback mix 14d  Tracearr") {
             HStack(spacing: 14) {
                 DonutGauge(percent: percent, tint: LuxTheme.mint, size: 92)
                 VStack(alignment: .leading, spacing: 6) {
@@ -140,17 +140,17 @@ struct MediaSectionView: View {
     }
 
     private var playActivityCard: some View {
-        SectionCard(title: "14-day play activity") {
-            PlayActivityChart(days: store.payload.media.tautulli.playsByDate)
+        SectionCard(title: "14-day play activity  Tracearr") {
+            PlayActivityChart(days: playDays)
         }
     }
 
     private var topUsersCard: some View {
-        SectionCard(title: store.payload.streams.active.isEmpty ? "Top Plex users  idle" : "Top Plex users") {
+        SectionCard(title: store.payload.streams.active.isEmpty ? "Top Plex users  idle  Tracearr" : "Top Plex users  Tracearr") {
             HorizontalBreakdownChart(
                 title: "",
                 rows: userRows,
-                emptyLabel: "No user stats"
+                emptyLabel: "No Tracearr user stats"
             )
         }
     }
@@ -158,13 +158,13 @@ struct MediaSectionView: View {
     private var nowPlayingCard: some View {
         let idle = store.payload.streams.active.isEmpty
         let shown = idle ? Array(store.payload.streams.recent.prefix(6)) : Array(store.payload.streams.active.prefix(6))
-        return SectionCard(title: idle ? "Recently watched" : "Now playing") {
+        return SectionCard(title: idle ? "Recently watched  Tracearr" : "Now playing  Tracearr") {
             VStack(alignment: .leading, spacing: 8) {
                 if shown.isEmpty {
                     Text("No recent playback")
                         .font(.system(size: 16, weight: .semibold))
                         .foregroundStyle(LuxTheme.muted)
-                    Text("Waiting for the next Plex session.")
+                    Text("Waiting for the next Tracearr session.")
                         .font(.system(size: 13, weight: .semibold))
                         .foregroundStyle(LuxTheme.muted)
                 } else {
@@ -234,12 +234,23 @@ struct MediaSectionView: View {
         return store.payload.media.sonarr.upcoming + store.payload.media.radarr.upcoming
     }
 
+    private var playDays: [PlayDay] {
+        if !store.payload.media.dailyPlays.isEmpty { return store.payload.media.dailyPlays }
+        if !store.payload.media.tracearr.dailyPlays.isEmpty { return store.payload.media.tracearr.dailyPlays }
+        return store.payload.media.tracearr.playsByDate
+    }
+
     private var userRows: [NamedBar] {
         let palette = [LuxTheme.accent, LuxTheme.violet, LuxTheme.mint, LuxTheme.warn, LuxTheme.magenta]
-        let users = store.payload.streams.users.isEmpty ? store.payload.media.tautulli.users : store.payload.streams.users
+        let users = store.payload.streams.users.isEmpty ? store.payload.media.tracearr.users : store.payload.streams.users
         return users.prefix(6).enumerated().map { index, user in
             NamedBar(name: "\(user.name)  \(hoursLabel(user.duration))", value: Double(user.plays), tint: palette[index % palette.count])
         }
+    }
+
+    private func geoLabel(_ stream: StreamItem) -> String {
+        let parts = [stream.city, stream.country].filter { !$0.isEmpty }
+        return parts.isEmpty ? "" : "  \(parts.joined(separator: ", "))"
     }
 
     private var nasFree: String {
@@ -258,7 +269,7 @@ struct MediaSectionView: View {
                 Spacer()
                 StatusPill(text: playbackBadge(stream), tint: playbackTint(stream))
             }
-            Text("\(stream.user)  \(stream.client)  \(LuxFormat.mbps(stream.bitrateMbps))")
+            Text("\(stream.user)  \(stream.client)  \(LuxFormat.mbps(stream.bitrateMbps))\(geoLabel(stream))")
                 .font(.system(size: 12))
                 .foregroundStyle(LuxTheme.muted)
                 .lineLimit(1)

@@ -712,15 +712,24 @@ export function shapeXyops(livePing: unknown, alertsRaw: unknown, serversRaw: un
 
 function streamTitle(row: Row): string {
   const media = asRecord(row.media);
-  const show = str(row.showTitle ?? media?.showTitle ?? media?.grandparentTitle);
-  const title = str(row.mediaTitle ?? media?.title ?? row.title ?? row.full_title);
+  const show = str(row.showTitle ?? row.show_title ?? media?.showTitle ?? media?.show_title ?? media?.grandparentTitle ?? row.grandparentTitle);
+  const title = str(row.mediaTitle ?? row.media_title ?? media?.title ?? row.title ?? row.full_title);
   if (show && title && show !== title) return `${show} - ${title}`;
   return title || show || "Untitled";
 }
 
 function streamUser(row: Row): string {
   const user = asRecord(row.user);
-  return str(row.username ?? user?.username ?? user?.displayName ?? row.user ?? row.friendly_name, "Unknown");
+  return str(
+    row.username ??
+      user?.identityName ??
+      user?.identity_name ??
+      user?.displayName ??
+      user?.username ??
+      row.user ??
+      row.friendly_name,
+    "Unknown",
+  );
 }
 
 function streamClient(row: Row): string {
@@ -729,14 +738,16 @@ function streamClient(row: Row): string {
 }
 
 function streamCoords(row: Row): { lat: number | null; lon: number | null; city: string; country: string } {
-  const location = asRecord(row.location) ?? asRecord(row.geo);
-  const lat = num(pick(row, ["geoLat", "lat", "latitude"]) ?? pick(location, ["lat", "latitude", "geoLat"]));
-  const lon = num(pick(row, ["geoLon", "lon", "lng", "longitude"]) ?? pick(location, ["lon", "lng", "longitude", "geoLon"]));
+  const location = asRecord(row.location) ?? asRecord(row.geo) ?? asRecord(row.geoLocation);
+  const lat = num(pick(row, ["geoLat", "geo_lat", "lat", "latitude"]) ?? pick(location, ["lat", "latitude", "geoLat", "geo_lat"]));
+  const lon = num(
+    pick(row, ["geoLon", "geo_lon", "lon", "lng", "longitude"]) ?? pick(location, ["lon", "lng", "longitude", "geoLon", "geo_lon"]),
+  );
   return {
     lat,
     lon,
-    city: str(row.geoCity ?? location?.city ?? row.city),
-    country: str(row.geoCountry ?? location?.country ?? row.country),
+    city: str(pick(row, ["geoCity", "geo_city", "city"]) ?? pick(location, ["city", "geoCity", "geo_city"])),
+    country: str(pick(row, ["geoCountry", "geo_country", "country"]) ?? pick(location, ["country", "geoCountry", "geo_country"])),
   };
 }
 
@@ -752,28 +763,41 @@ function bitrateMbps(row: Row): number | null {
   return round1(kbps);
 }
 
+function playbackDecision(row: Row, recent: boolean): string {
+  const decision = str(
+    row.videoDecision ??
+      row.video_decision ??
+      row.transcode_decision ??
+      asRecord(row.playback)?.decision ??
+      asRecord(row.playback)?.type,
+  ).toLowerCase();
+  if (row.isTranscode === true || row.is_transcode === true || decision.includes("transcode")) return "transcode";
+  if (decision === "copy" || decision.includes("direct stream")) return "direct stream";
+  if (decision === "directplay" || decision.includes("direct")) return "direct play";
+  return str(row.playbackState ?? row.state ?? row.status, recent ? "stopped" : "playing");
+}
+
 export function shapeStreamItem(item: unknown, recent = false) {
   const row = asRecord(item);
   if (!row) return null;
   const coords = streamCoords(row);
-  const progressMs = num(row.progressMs ?? row.view_offset ?? row.progress);
-  const durationMs = num(row.durationMs ?? row.duration ?? row.totalDurationMs);
+  const progressMs = num(row.progressMs ?? row.progress_ms ?? row.view_offset ?? row.progress);
+  const mediaMs = num(row.totalDurationMs ?? row.total_duration_ms ?? row.durationMs ?? row.duration_ms ?? row.duration);
+  const percent = num(row.percent_complete ?? row.progress_percent);
   const progressPercent =
-    progressMs !== null && durationMs && durationMs > 0 ? Math.round((progressMs / durationMs) * 100) : num(row.progress_percent);
+    percent !== null
+      ? Math.round(percent)
+      : progressMs !== null && mediaMs && mediaMs > 0
+        ? Math.round((progressMs / mediaMs) * 100)
+        : null;
+  const playback = playbackDecision(row, recent);
   return {
     id: str(row.id ?? row.session_id ?? row.sessionKey, `${streamUser(row)}-${streamTitle(row)}`),
     user: streamUser(row),
     title: streamTitle(row),
     client: streamClient(row),
-    playback: str(
-      row.transcode_decision ??
-        asRecord(row.playback)?.decision ??
-        asRecord(row.playback)?.type ??
-        row.playbackState ??
-        row.state,
-      recent ? "stopped" : "playing",
-    ),
-    status: str(row.state ?? row.status ?? row.playbackState ?? asRecord(row.playback)?.type ?? row.transcode_decision, recent ? "stopped" : "playing"),
+    playback,
+    status: str(row.state ?? row.status ?? row.playbackState ?? playback, recent ? "stopped" : "playing"),
     bitrateMbps: bitrateMbps(row),
     progressPercent,
     lat: coords.lat,
@@ -785,67 +809,312 @@ export function shapeStreamItem(item: unknown, recent = false) {
   };
 }
 
-function shapePlexUsers(usersRaw: unknown, statsRaw: unknown) {
-  const usersWrap = asRecord(asRecord(usersRaw)?.response) ?? asRecord(usersRaw);
-  const users = asArray(usersWrap?.data ?? unwrapData(usersRaw) ?? usersRaw)
-    .map((item) => {
-      const row = asRecord(item) ?? {};
+export function tracearrRecords(raw: unknown): Row[] {
+  if (Array.isArray(raw)) return raw.map((item) => asRecord(item) ?? {});
+  const wrap = asRecord(raw);
+  if (!wrap) return [];
+  const nested = wrap.data ?? wrap.history ?? wrap.streams ?? wrap.users ?? wrap.plays ?? wrap.rows ?? wrap.sessions;
+  if (Array.isArray(nested)) return nested.map((item) => asRecord(item) ?? {});
+  const inner = asRecord(nested);
+  if (inner && Array.isArray(inner.data)) return inner.data.map((item) => asRecord(item) ?? {});
+  return [];
+}
+
+function lastNDates(days: number, now = new Date()): string[] {
+  const dates: string[] = [];
+  const utc = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate());
+  for (let i = days - 1; i >= 0; i -= 1) {
+    dates.push(new Date(utc - i * 86_400_000).toISOString().slice(0, 10));
+  }
+  return dates;
+}
+
+function dayKey(value: unknown): string {
+  const text = str(value);
+  if (/^\d{4}-\d{2}-\d{2}/.test(text)) return text.slice(0, 10);
+  const iso = unixToIso(value);
+  return iso ? iso.slice(0, 10) : "";
+}
+
+function historyStartedAt(row: Row): unknown {
+  return row.startedAt ?? row.started_at ?? row.date ?? row.stoppedAt ?? row.stopped_at;
+}
+
+function historyMediaKind(row: Row): "movies" | "tv" | "other" {
+  const type = str(row.mediaType ?? row.media_type ?? row.type).toLowerCase();
+  if (type === "movie" || type === "film") return "movies";
+  if (type === "episode" || type === "show" || type === "tv" || type === "season") return "tv";
+  if (str(row.showTitle ?? row.show_title ?? row.grandparentTitle)) return "tv";
+  return "other";
+}
+
+function watchSeconds(row: Row): number {
+  const ms = num(row.durationMs ?? row.duration_ms ?? row.watch_time_ms ?? row.watchTimeMs);
+  if (ms !== null) return ms > 10_000 ? ms / 1000 : ms;
+  const seconds = num(row.duration ?? row.watchTime ?? row.watch_time);
+  if (seconds !== null) return seconds;
+  const hours = num(row.watchTimeHours ?? row.watch_time_hours);
+  return hours !== null ? hours * 3600 : 0;
+}
+
+function mixBucket(row: Row): "directPlay" | "directStream" | "transcode" | null {
+  const decision = playbackDecision(row, true).toLowerCase();
+  if (decision.includes("transcode")) return "transcode";
+  if (decision.includes("direct stream") || decision.includes("copy")) return "directStream";
+  if (decision.includes("direct")) return "directPlay";
+  return null;
+}
+
+function withMixPercents(directPlay: number, directStream: number, transcode: number) {
+  const total = directPlay + directStream + transcode;
+  const pct = (value: number) => (total ? Math.round((value / total) * 1000) / 10 : 0);
+  return {
+    directPlay,
+    directStream,
+    transcode,
+    total,
+    directPlayPercent: pct(directPlay),
+    directStreamPercent: pct(directStream),
+    transcodePercent: pct(transcode),
+  };
+}
+
+function plexSessionRows(raw: unknown): Row[] {
+  const wrap = asRecord(raw);
+  const container = asRecord(wrap?.MediaContainer) ?? wrap;
+  return asArray(container?.Metadata ?? container?.Video ?? wrap?.sessions).map((item) => {
+    const row = asRecord(item) ?? {};
+    const user = asRecord(row.User) ?? asRecord(row.user);
+    const player = asRecord(row.Player) ?? asRecord(row.player);
+    const transcode = asRecord(row.TranscodeSession);
+    const media = asRecord(asArray(row.Media)[0]);
+    return {
+      ...row,
+      username: str(user?.title ?? user?.username ?? row.user, ""),
+      mediaTitle: str(row.title),
+      showTitle: str(row.grandparentTitle),
+      player: str(player?.title ?? player?.product ?? row.player),
+      progressMs: num(row.viewOffset ?? row.view_offset),
+      durationMs: num(row.duration),
+      bitrate: num(row.bitrate ?? media?.bitrate),
+      videoDecision: str(transcode?.videoDecision ?? (transcode ? "transcode" : "directplay")),
+      isTranscode: Boolean(transcode),
+    };
+  });
+}
+
+function mergePlexLive(
+  active: Array<NonNullable<ReturnType<typeof shapeStreamItem>>>,
+  plex: unknown,
+): Array<NonNullable<ReturnType<typeof shapeStreamItem>>> {
+  const plexItems = plexSessionRows(plex)
+    .map((item) => shapeStreamItem(item, false))
+    .filter((item): item is NonNullable<typeof item> => Boolean(item));
+  if (!active.length) return plexItems;
+  return active.map((stream) => {
+    const match = plexItems.find(
+      (item) => item.user.toLowerCase() === stream.user.toLowerCase() && item.title.toLowerCase() === stream.title.toLowerCase(),
+    );
+    if (!match) return stream;
+    return {
+      ...stream,
+      playback: stream.playback === "playing" || stream.playback === "paused" ? match.playback : stream.playback,
+      progressPercent: stream.progressPercent ?? match.progressPercent,
+      bitrateMbps: stream.bitrateMbps ?? match.bitrateMbps,
+      client: stream.client === "Unknown" ? match.client : stream.client,
+    };
+  });
+}
+
+function userNameFromRow(row: Row): string {
+  const user = asRecord(row.user);
+  return str(
+    row.identity_name ??
+      row.identityName ??
+      row.displayName ??
+      row.friendly_name ??
+      user?.identity_name ??
+      user?.identityName ??
+      user?.displayName ??
+      row.username ??
+      user?.username ??
+      row.user ??
+      row.name,
+    "Unknown",
+  );
+}
+
+export function shapeTracearrUsers(
+  usersRaw: unknown,
+  usersV2: unknown = null,
+  history: unknown = null,
+  userStats: unknown[] = [],
+) {
+  const fromHistory = new Map<string, { name: string; plays: number; duration: number }>();
+  for (const row of tracearrRecords(history)) {
+    const name = userNameFromRow(row);
+    if (!name || name === "Unknown") continue;
+    const current = fromHistory.get(name) ?? { name, plays: 0, duration: 0 };
+    current.plays += 1;
+    current.duration += watchSeconds(row);
+    fromHistory.set(name, current);
+  }
+  if (fromHistory.size) {
+    return [...fromHistory.values()].sort((a, b) => b.plays - a.plays || b.duration - a.duration).slice(0, 8);
+  }
+
+  const statsById = new Map<string, { plays: number; duration: number }>();
+  for (const item of userStats) {
+    const row = asRecord(item) ?? {};
+    const windows = asRecord(row.windows) ?? row;
+    const window = asRecord(windows.last_30) ?? asRecord(windows.last30) ?? asRecord(windows.all_time) ?? windows;
+    const combined = asRecord(window.combined) ?? window;
+    const id = str(row.user_id ?? row.userId ?? row.id);
+    if (!id) continue;
+    statsById.set(id, {
+      plays: num(combined.plays) ?? 0,
+      duration: (num(combined.watch_time_ms ?? combined.watchTimeMs) ?? 0) / 1000,
+    });
+  }
+
+  const listed = [...tracearrRecords(usersV2), ...tracearrRecords(usersRaw)]
+    .map((row) => {
+      const stats = statsById.get(str(row.id));
+      const name = userNameFromRow(row);
       return {
-        name: str(row.friendly_name ?? row.username ?? row.user ?? row.name, "Unknown"),
-        plays: num(row.plays ?? row.total_plays ?? row.playCount) ?? 0,
-        duration: num(row.duration ?? row.total_duration) ?? 0,
+        name,
+        plays: stats?.plays ?? num(row.plays ?? row.sessionCount ?? row.session_count ?? row.total_plays ?? row.playCount) ?? 0,
+        duration:
+          stats?.duration ??
+          ((num(row.watch_time_ms ?? row.watchTimeMs) ?? 0) / 1000 || watchSeconds(row)),
       };
     })
-    .filter((row) => row.name && row.name !== "Unknown")
-    .sort((a, b) => b.plays - a.plays || b.duration - a.duration)
-    .slice(0, 8);
+    .filter((row) => row.name && row.name !== "Unknown");
 
-  const statsWrap = asRecord(asRecord(statsRaw)?.response) ?? asRecord(statsRaw);
-  const statsData = asRecord(statsWrap?.data) ?? statsWrap;
-  const topUsers = asArray(statsData?.top_users ?? asRecord(statsData?.stat_id === "top_users" ? statsData : null)?.rows);
-  if (users.length === 0 && topUsers.length) {
-    return topUsers
-      .map((item) => {
-        const row = asRecord(item) ?? {};
-        return {
-          name: str(row.user ?? row.friendly_name ?? row.name, "Unknown"),
-          plays: num(row.total_plays ?? row.plays) ?? 0,
-          duration: num(row.total_duration ?? row.duration) ?? 0,
-        };
-      })
-      .slice(0, 8);
+  const seen = new Set<string>();
+  const unique = listed.filter((row) => {
+    const key = row.name.toLowerCase();
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+  return unique.sort((a, b) => b.plays - a.plays || b.duration - a.duration).slice(0, 8);
+}
+
+export function shapeTracearrDailyPlays(
+  activity: unknown,
+  history: unknown,
+  statsDaily: unknown = null,
+  days = 14,
+  now = new Date(),
+) {
+  const dates = lastNDates(days, now);
+  const byDate = new Map(dates.map((date) => [date, { date, movies: 0, tv: 0, total: 0 }]));
+
+  for (const row of tracearrRecords(history)) {
+    const date = dayKey(historyStartedAt(row));
+    const bucket = byDate.get(date);
+    if (!bucket) continue;
+    const kind = historyMediaKind(row);
+    if (kind === "movies") bucket.movies += 1;
+    else if (kind === "tv") bucket.tv += 1;
+    bucket.total += 1;
   }
-  return users;
+
+  const activityWrap = asRecord(activity);
+  const activityPlays = asArray(activityWrap?.plays ?? activityWrap?.daily ?? unwrapData(activity));
+  for (const item of activityPlays) {
+    const row = asRecord(item) ?? {};
+    const date = dayKey(row.date ?? row.day ?? row.bucket);
+    const bucket = byDate.get(date);
+    if (!bucket) continue;
+    const movies = num(row.movies ?? row.movie);
+    const tv = num(row.tv ?? row.shows ?? row.episodes);
+    const total = num(row.total ?? row.count ?? row.plays) ?? 0;
+    if (movies !== null) bucket.movies = movies;
+    if (tv !== null) bucket.tv = tv;
+    if (total > bucket.total) bucket.total = total;
+    if (bucket.total === 0) bucket.total = bucket.movies + bucket.tv;
+  }
+
+  const dailyWrap = asRecord(statsDaily);
+  const dailyRows = asArray(dailyWrap?.days ?? dailyWrap?.daily ?? dailyWrap?.data ?? statsDaily);
+  for (const item of dailyRows) {
+    const row = asRecord(item) ?? {};
+    const date = dayKey(row.date ?? row.day);
+    const bucket = byDate.get(date);
+    if (!bucket) continue;
+    const movies = num(row.movies ?? row.movie);
+    const tv = num(row.tv ?? row.shows ?? row.episodes);
+    const total = num(row.total ?? row.count ?? row.plays ?? row.todayPlays);
+    if (movies !== null) bucket.movies = movies;
+    if (tv !== null) bucket.tv = tv;
+    if (total !== null && total > bucket.total) bucket.total = total;
+    if (bucket.total === 0) bucket.total = bucket.movies + bucket.tv;
+  }
+
+  return dates.map((date) => {
+    const bucket = byDate.get(date)!;
+    if (bucket.total === 0) bucket.total = bucket.movies + bucket.tv;
+    return bucket;
+  });
+}
+
+export function shapeTracearrStreamMix(
+  activity: unknown,
+  history: unknown,
+  fallbackStreams: Array<{ playback?: string; status?: string }> = [],
+) {
+  let directPlay = 0;
+  let directStream = 0;
+  let transcode = 0;
+  for (const row of tracearrRecords(history)) {
+    const bucket = mixBucket(row);
+    if (bucket === "directPlay") directPlay += 1;
+    else if (bucket === "directStream") directStream += 1;
+    else if (bucket === "transcode") transcode += 1;
+  }
+  if (directPlay + directStream + transcode === 0) {
+    const wrap = asRecord(activity);
+    const quality = asRecord(wrap?.quality) ?? wrap;
+    directPlay = num(quality?.directPlay ?? quality?.direct_play ?? quality?.directPlays) ?? 0;
+    directStream = num(quality?.directStream ?? quality?.direct_stream ?? quality?.directStreams) ?? 0;
+    transcode = num(quality?.transcode ?? quality?.transcodes) ?? 0;
+  }
+  if (directPlay + directStream + transcode === 0 && fallbackStreams.length) {
+    for (const stream of fallbackStreams) {
+      const value = str(stream.playback ?? stream.status).toLowerCase();
+      if (value.includes("transcode")) transcode += 1;
+      else if (value.includes("direct stream") || value.includes("copy")) directStream += 1;
+      else if (value.includes("direct")) directPlay += 1;
+    }
+  }
+  return withMixPercents(directPlay, directStream, transcode);
 }
 
 export function shapeStreams(
   tracearr: unknown,
   tracearrV2: unknown,
   history: unknown,
-  tautulli: unknown,
   plex: unknown,
-  extras: { users?: unknown; homeStats?: unknown } = {},
+  extras: { users?: unknown; usersV2?: unknown; userStats?: unknown[]; history14d?: unknown } = {},
 ) {
-  const primary = asRecord(tracearrV2) && asArray(asRecord(tracearrV2)?.data).length ? tracearrV2 : tracearr;
+  const v2Rows = tracearrRecords(tracearrV2);
+  const v1Rows = tracearrRecords(tracearr);
+  const primary = v2Rows.length ? tracearrV2 : tracearr;
   const wrap = asRecord(primary);
-  const activeRaw = asArray(wrap?.data ?? wrap?.streams ?? primary);
-  const summary = asRecord(wrap?.summary);
+  const activeRaw = v2Rows.length ? v2Rows : v1Rows.length ? v1Rows : asArray(wrap?.data ?? wrap?.streams ?? primary);
+  const summary = asRecord(wrap?.summary) ?? asRecord(asRecord(tracearr)?.summary);
   let active = activeRaw.map((item) => shapeStreamItem(item, false)).filter((item): item is NonNullable<typeof item> => Boolean(item));
+  active = mergePlexLive(active, plex);
 
-  if (active.length === 0) {
-    const tautulliData = asRecord(asRecord(asRecord(tautulli)?.response)?.data) ?? asRecord(tautulli);
-    const sessions = asArray(tautulliData?.sessions);
-    active = sessions.map((item) => shapeStreamItem(item, false)).filter((item): item is NonNullable<typeof item> => Boolean(item));
-  }
-
-  const historyWrap = asRecord(history);
-  const recent = asArray(historyWrap?.data ?? unwrapData(history) ?? history)
+  const recent = tracearrRecords(history)
     .map((item) => shapeStreamItem(item, true))
     .filter((item): item is NonNullable<typeof item> => Boolean(item))
     .slice(0, 20);
 
   const totalFromSummary = num(summary?.total);
-  const bitrateText = str(summary?.totalBitrate);
+  const bitrateText = str(summary?.totalBitrate ?? summary?.total_bitrate);
   const bitrateFromSummary = Number(bitrateText.replace(/[^\d.]/g, ""));
   const totalMbps =
     (Number.isFinite(bitrateFromSummary) && bitrateFromSummary > 0
@@ -853,14 +1122,13 @@ export function shapeStreams(
       : active.reduce((sum, item) => sum + (item.bitrateMbps ?? 0), 0)) || 0;
 
   return {
-    tautulli: tautulli ?? null,
     plex: plex ?? null,
     tracearr: tracearr ?? tracearrV2 ?? null,
     activeCount: totalFromSummary ?? active.length,
     totalMbps: Math.round(totalMbps * 10) / 10,
     active,
     recent,
-    users: shapePlexUsers(extras.users, extras.homeStats),
+    users: shapeTracearrUsers(extras.users, extras.usersV2, extras.history14d ?? history, extras.userStats ?? []),
   };
 }
 
@@ -954,33 +1222,6 @@ function sabDiskspaceGb(value: unknown): number | null {
   return round1(parsed);
 }
 
-function tautulliPayload(raw: unknown): Row | null {
-  const wrap = asRecord(raw);
-  return asRecord(asRecord(wrap?.response)?.data) ?? asRecord(wrap?.data) ?? wrap;
-}
-
-function seriesByName(series: unknown[]): Map<string, number[]> {
-  const map = new Map<string, number[]>();
-  for (const item of series) {
-    const row = asRecord(item);
-    if (!row) continue;
-    const name = str(row.name).toLowerCase();
-    map.set(
-      name,
-      asArray(row.data).map((value) => num(value) ?? 0),
-    );
-  }
-  return map;
-}
-
-function namedSeries(map: Map<string, number[]>, names: string[]): number[] {
-  for (const name of names) {
-    const found = map.get(name);
-    if (found?.length) return found;
-  }
-  return [];
-}
-
 export function shapePlexLibrary(
   sectionsRaw: unknown,
   extras: { episodeCounts?: Record<string, number>; recentlyAdded?: unknown } = {},
@@ -1024,46 +1265,6 @@ export function shapePlexLibrary(
     totalItems: movies + shows + episodes + music,
     recentlyAdded,
   };
-}
-
-export function shapeTautulliPlays(raw: unknown) {
-  const data = tautulliPayload(raw);
-  const categories = asArray(data?.categories).map((item) => str(item));
-  const series = seriesByName(asArray(data?.series));
-  const movies = namedSeries(series, ["movies", "movie"]);
-  const tv = namedSeries(series, ["tv", "shows", "television"]);
-  const music = namedSeries(series, ["music"]);
-  const totals = namedSeries(series, ["total", "plays"]);
-  const start = Math.max(0, categories.length - 14);
-  return categories.slice(start).map((date, offset) => {
-    const index = start + offset;
-    const moviePlays = movies[index] ?? 0;
-    const tvPlays = tv[index] ?? 0;
-    const total = totals[index] ?? moviePlays + tvPlays + (music[index] ?? 0);
-    return { date, movies: moviePlays, tv: tvPlays, total };
-  });
-}
-
-export function shapeTautulliStreamMix(
-  raw: unknown,
-  fallbackStreams: Array<{ playback?: string; status?: string }> = [],
-) {
-  const data = tautulliPayload(raw);
-  const series = seriesByName(asArray(data?.series));
-  const sum = (values: number[]) => values.reduce((total, value) => total + value, 0);
-  let directPlay = sum(namedSeries(series, ["direct play", "directplay"]));
-  let directStream = sum(namedSeries(series, ["direct stream", "directstream", "copy"]));
-  let transcode = sum(namedSeries(series, ["transcode"]));
-  if (directPlay + directStream + transcode === 0 && fallbackStreams.length) {
-    for (const stream of fallbackStreams) {
-      const value = str(stream.playback ?? stream.status).toLowerCase();
-      if (value.includes("transcode")) transcode += 1;
-      else if (value.includes("direct stream") || value.includes("copy")) directStream += 1;
-      else if (value.includes("direct")) directPlay += 1;
-    }
-  }
-  const total = directPlay + directStream + transcode;
-  return { directPlay, directStream, transcode, total };
 }
 
 export function shapeArrLibrary(raw: unknown, kind: "sonarr" | "radarr") {
@@ -1127,10 +1328,14 @@ export function shapeMediaPipeline(
     seerrRequests?: unknown;
     tdarrNodes?: unknown;
     plexLibrary?: unknown;
-    tautulliPlays?: unknown;
-    tautulliStreamTypes?: unknown;
-    tautulliUsers?: unknown;
-    tautulliRecent?: unknown;
+    tracearrActivity?: unknown;
+    tracearrHistory?: unknown;
+    tracearrHistory14d?: unknown;
+    tracearrUsers?: unknown;
+    tracearrUsersV2?: unknown;
+    tracearrUserStats?: unknown[];
+    tracearrStatsDaily?: unknown;
+    tracearrRecent?: unknown;
     sabHistory?: unknown;
     sonarrSeries?: unknown;
     sonarrCalendar?: unknown;
@@ -1172,19 +1377,25 @@ export function shapeMediaPipeline(
   const upcoming = [...sonarrUpcoming, ...radarrUpcoming]
     .sort((a, b) => str(a.date).localeCompare(str(b.date)))
     .slice(0, 6);
-  const playsByDate = shapeTautulliPlays(extras.tautulliPlays);
-  const streamMix = shapeTautulliStreamMix(extras.tautulliStreamTypes, extras.streams ?? []);
+  const history14d = extras.tracearrHistory14d ?? extras.tracearrHistory;
+  const dailyPlays = shapeTracearrDailyPlays(extras.tracearrActivity, history14d, extras.tracearrStatsDaily);
+  const streamMix = shapeTracearrStreamMix(extras.tracearrActivity, history14d, extras.streams ?? []);
+  const users = shapeTracearrUsers(extras.tracearrUsers, extras.tracearrUsersV2, history14d, extras.tracearrUserStats ?? []);
   const diskspace1 = sabDiskspaceGb(
     pick(sabQueue, ["diskspace1", "diskspace1_norm", "diskspace"]) ?? pick(sabHistory, ["diskspace1", "diskspace"]),
   );
   return {
     plex,
-    tautulli: {
-      playsByDate,
+    tracearr: {
+      dailyPlays,
+      playsByDate: dailyPlays,
       streamMix,
-      users: extras.tautulliUsers ?? [],
-      recent: extras.tautulliRecent ?? [],
+      users,
+      topUsers: users,
+      recent: extras.tracearrRecent ?? [],
     },
+    dailyPlays,
+    playsByDate: dailyPlays,
     playbackMix: streamMix,
     upcoming,
     sabnzbd: {

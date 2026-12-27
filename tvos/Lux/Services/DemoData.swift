@@ -147,7 +147,6 @@ enum DemoData {
             ("adguard", 1.1, 2.4, 1_209_600),
             ("gluetun", 0.6, 1.8, 604800),
             ("tracearr", 3.4, 7.7, 259200),
-            ("tautulli", 1.5, 4.0, 864000),
             ("immich", 9.8, 22.5, 432000),
             ("maintainerr", 0.4, 2.1, 864000),
             ("grafana", 1.2, 5.5, 1_209_600),
@@ -164,10 +163,10 @@ enum DemoData {
                 name: row.0,
                 names: [row.0],
                 image: "\(row.0):latest",
-                state: index == 18 ? "exited" : "running",
-                status: index == 18 ? "Exited (0) 3 hours ago" : "Up \(index + 2) days",
-                healthy: index != 18,
-                health: index != 18 ? "healthy" : "exited",
+                state: index == 17 ? "exited" : "running",
+                status: index == 17 ? "Exited (0) 3 hours ago" : "Up \(index + 2) days",
+                healthy: index != 17,
+                health: index != 17 ? "healthy" : "exited",
                 host: "odin",
                 cpuPercent: row.1,
                 cpuPct: row.1,
@@ -209,7 +208,6 @@ enum DemoData {
                 "radarr": SourceStatus(id: "radarr", name: "Radarr", enabled: true, status: "ok"),
                 "sabnzbd": SourceStatus(id: "sabnzbd", name: "SABnzbd", enabled: true, status: "ok"),
                 "tdarr": SourceStatus(id: "tdarr", name: "Tdarr", enabled: true, status: "ok"),
-                "tautulli": SourceStatus(id: "tautulli", name: "Tautulli", enabled: true, status: "ok"),
                 "immich": SourceStatus(id: "immich", name: "Immich", enabled: true, status: "ok"),
                 "maintainerr": SourceStatus(id: "maintainerr", name: "Maintainerr", enabled: true, status: "ok"),
                 "glance": SourceStatus(id: "glance", name: "Glance", enabled: true, status: "ok"),
@@ -329,8 +327,8 @@ enum DemoData {
                         PlexRecentItem(title: "Severance - E5", type: "episode", addedAt: "2026-12-26T21:00:00Z"),
                     ]
                 ),
-                tautulli: TautulliMediaInfo(
-                    playsByDate: (0..<14).map { index in
+                tracearr: TracearrMediaInfo(
+                    dailyPlays: (0..<14).map { index in
                         PlayDay(date: String(format: "2026-12-%02d", index + 14), movies: 2 + (index % 4), tv: 4 + (index % 5), total: 6 + (index % 7))
                     },
                     streamMix: StreamMix(directPlay: 86, directStream: 18, transcode: 22, total: 126),
@@ -340,6 +338,9 @@ enum DemoData {
                     ],
                     recent: streamsRecent
                 ),
+                dailyPlays: (0..<14).map { index in
+                    PlayDay(date: String(format: "2026-12-%02d", index + 14), movies: 2 + (index % 4), tv: 4 + (index % 5), total: 6 + (index % 7))
+                },
                 playbackMix: StreamMix(directPlay: 86, directStream: 18, transcode: 22, total: 126),
                 upcoming: [
                     UpcomingItem(title: "Andor", mediaType: "tv", date: "2026-12-29T02:00:00Z", subtitle: "S02E08  Who Is Alive?"),
