@@ -11,12 +11,22 @@ export type StoredSource = {
   extras: Record<string, string>;
 };
 
+export const DEFAULT_LOGO_TEXT = "LUX";
+export const MAX_LOGO_TEXT_LENGTH = 32;
+
 export type StoredSettings = {
   cacheTtlSeconds: number;
   influxWindow: string;
+  logoText: string;
   apiTokenHash: string | null;
   sources: Record<string, StoredSource>;
 };
+
+export function normalizeLogoText(value: unknown): string {
+  if (typeof value !== "string") return DEFAULT_LOGO_TEXT;
+  const trimmed = value.trim().slice(0, MAX_LOGO_TEXT_LENGTH).trim();
+  return trimmed || DEFAULT_LOGO_TEXT;
+}
 
 export type PublicSource = {
   id: string;
@@ -60,6 +70,7 @@ export function defaultSettings(): StoredSettings {
   return {
     cacheTtlSeconds: envTtl() ?? 30,
     influxWindow: "15 minutes",
+    logoText: DEFAULT_LOGO_TEXT,
     apiTokenHash: null,
     sources,
   };
@@ -73,6 +84,7 @@ function mergeStored(raw: Partial<StoredSettings> | null): StoredSettings {
   if (typeof raw.influxWindow === "string" && raw.influxWindow.trim()) {
     base.influxWindow = raw.influxWindow.trim();
   }
+  if (raw.logoText !== undefined) base.logoText = normalizeLogoText(raw.logoText);
   if (typeof raw.apiTokenHash === "string" && raw.apiTokenHash) base.apiTokenHash = raw.apiTokenHash;
   if (raw.apiTokenHash === null) base.apiTokenHash = null;
   for (const def of SOURCE_CATALOG) {
@@ -118,6 +130,7 @@ export function saveSettings(settings: StoredSettings): void {
 export function publicSettings(): {
   cacheTtlSeconds: number;
   influxWindow: string;
+  logoText: string;
   apiTokenSet: boolean;
   sources: PublicSource[];
 } {
@@ -125,6 +138,7 @@ export function publicSettings(): {
   return {
     cacheTtlSeconds: stored.cacheTtlSeconds,
     influxWindow: stored.influxWindow,
+    logoText: stored.logoText,
     apiTokenSet: Boolean(stored.apiTokenHash),
     sources: SOURCE_CATALOG.map((def) => publicSource(def, stored.sources[def.id]!)),
   };
@@ -157,6 +171,7 @@ function publicSource(def: SourceDef, stored: StoredSource): PublicSource {
 export function updateGlobalSettings(input: {
   cacheTtlSeconds?: number;
   influxWindow?: string;
+  logoText?: string;
 }): StoredSettings {
   const stored = loadSettings();
   if (input.cacheTtlSeconds !== undefined) {
@@ -172,6 +187,9 @@ export function updateGlobalSettings(input: {
       throw new Error("influxWindow must look like '15 minutes'");
     }
     stored.influxWindow = window;
+  }
+  if (input.logoText !== undefined) {
+    stored.logoText = normalizeLogoText(input.logoText);
   }
   saveSettings(stored);
   return stored;

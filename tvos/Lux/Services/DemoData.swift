@@ -302,7 +302,8 @@ enum DemoData {
             alerts: AlertSummary(level: "ok", count: 0, message: "All clear"),
             uptime: UptimeInfo(host: "valhal", seconds: 3_602_400),
             glance: "ok",
-            sleipnir: "ok"
+            sleipnir: "ok",
+            logoText: "LUX"
         )
     }
 }

@@ -101,14 +101,17 @@ struct TopBarView: View {
     @Binding var section: LuxSection
     @Binding var selectedHost: String?
     @EnvironmentObject private var store: WallboardStore
+    @EnvironmentObject private var settings: SettingsStore
     @FocusState private var focusedTab: LuxSection?
 
     var body: some View {
         HStack(spacing: 20) {
-            Text("LUX")
+            Text(settings.resolvedLogoText(dashboardValue: store.payload.logoText))
                 .font(.system(size: 30, weight: .heavy, design: .rounded))
                 .foregroundStyle(LuxTheme.accent)
-                .frame(width: 110, alignment: .leading)
+                .lineLimit(1)
+                .minimumScaleFactor(0.75)
+                .frame(minWidth: 88, maxWidth: 240, alignment: .leading)
 
             Spacer(minLength: 8)
 

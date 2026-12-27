@@ -17,6 +17,7 @@ struct SettingsView: View {
                     VStack(alignment: .leading, spacing: 18) {
                         labeledField("Server URL", text: $settings.serverURL)
                         labeledField("API Token", text: $settings.apiToken)
+                        labeledField("Logo Text", text: $settings.logoTextOverride)
                     }
                 }
                 SectionCard(title: "Display") {

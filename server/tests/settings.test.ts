@@ -70,4 +70,62 @@ describe("settings", () => {
     expect(res.body.cacheTtlSeconds).toBe(45);
     expect(res.body.influxWindow).toBe("10 minutes");
   });
+
+  it("defaults logoText to LUX and includes it in GET /api/v1/dashboard", async () => {
+    const cookie = await login(app);
+    const settings = await request(app).get("/api/settings").set("Cookie", cookie);
+    expect(settings.status).toBe(200);
+    expect(settings.body.logoText).toBe("LUX");
+    expect(loadSettings().logoText).toBe("LUX");
+
+    const dash = await request(app).get("/api/v1/dashboard");
+    expect(dash.status).toBe(200);
+    expect(dash.body.logoText).toBe("LUX");
+  });
+
+  it("trims logoText, caps it at 32 characters, and falls back to LUX when blank", async () => {
+    const cookie = await login(app);
+
+    const trimmed = await request(app)
+      .put("/api/settings")
+      .set("Cookie", cookie)
+      .send({ logoText: "  Valhal Network  " });
+    expect(trimmed.status).toBe(200);
+    expect(trimmed.body.logoText).toBe("Valhal Network");
+    expect(loadSettings().logoText).toBe("Valhal Network");
+
+    const capped = await request(app)
+      .put("/api/settings")
+      .set("Cookie", cookie)
+      .send({ logoText: "  ABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890  " });
+    expect(capped.status).toBe(200);
+    expect(capped.body.logoText).toBe("ABCDEFGHIJKLMNOPQRSTUVWXYZ123456");
+    expect(capped.body.logoText).toHaveLength(32);
+
+    const blank = await request(app)
+      .put("/api/settings")
+      .set("Cookie", cookie)
+      .send({ logoText: "   " });
+    expect(blank.status).toBe(200);
+    expect(blank.body.logoText).toBe("LUX");
+    expect(loadSettings().logoText).toBe("LUX");
+  });
+
+  it("persists logoText and returns it from GET /api/v1/dashboard", async () => {
+    const cookie = await login(app);
+    const saved = await request(app)
+      .put("/api/settings")
+      .set("Cookie", cookie)
+      .send({ logoText: "Valhal Network" });
+    expect(saved.status).toBe(200);
+    expect(saved.body.logoText).toBe("Valhal Network");
+
+    const reloaded = await request(app).get("/api/settings").set("Cookie", cookie);
+    expect(reloaded.body.logoText).toBe("Valhal Network");
+    expect(loadSettings().logoText).toBe("Valhal Network");
+
+    const dash = await request(app).get("/api/v1/dashboard");
+    expect(dash.status).toBe(200);
+    expect(dash.body.logoText).toBe("Valhal Network");
+  });
 });

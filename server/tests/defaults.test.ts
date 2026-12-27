@@ -42,6 +42,7 @@ describe("default source URLs", () => {
     const login = await request(app).post("/api/auth/login").send({ username: TEST_USER, password: TEST_PASS });
     const res = await request(app).get("/api/settings").set("Cookie", cookieHeader(login));
     expect(res.status).toBe(200);
+    expect(res.body.logoText).toBe("LUX");
     expect(res.body.sources).toHaveLength(18);
     for (const source of res.body.sources) {
       expect(source.baseUrl).toBe(EXPECTED[source.id]);

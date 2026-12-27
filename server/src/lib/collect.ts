@@ -478,6 +478,7 @@ export async function collectSnapshot(): Promise<Snapshot> {
   const dashboard = {
     generatedAt: new Date().toISOString(),
     cacheTtlSeconds: settings.cacheTtlSeconds,
+    logoText: settings.logoText,
     hosts: dashboardHosts,
     wan,
     vpn,

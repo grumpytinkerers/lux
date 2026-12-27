@@ -31,7 +31,10 @@ button { cursor: pointer; }
 }
 
 .brand { display: flex; flex-direction: column; min-width: 8rem; }
-.logo { font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; color: var(--accent); }
+.logo { font-weight: 700; letter-spacing: 0.08em; color: var(--accent); max-width: 16rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.card h2 { margin: 0 0 0.8rem; font-size: 1.05rem; }
+.card h2 + label { margin-bottom: 0.9rem; }
+.card .inline { margin: 0.4rem 0 1rem; }
 .sub { color: var(--muted); font-size: 0.8rem; }
 
 .tabs { display: flex; gap: 0.4rem; flex: 1; }

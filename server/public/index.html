@@ -3,14 +3,14 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>Lux</title>
+    <title>LUX</title>
     <link rel="stylesheet" href="/styles.css" />
   </head>
   <body>
     <div id="app">
       <header class="top">
         <div class="brand">
-          <span class="logo">Lux</span>
+          <span class="logo" id="brand-logo">LUX</span>
           <span class="sub">Homelab collector</span>
         </div>
         <nav class="tabs" id="tabs" hidden>
@@ -51,10 +51,15 @@
             <h1>Settings</h1>
             <p class="muted">Hosts, credentials, poll intervals, and cache TTL. Saved secrets stay masked.</p>
           </div>
-          <form id="global-form" class="card inline">
-            <label>Cache TTL (seconds) <input name="cacheTtlSeconds" type="number" min="5" max="3600" /></label>
-            <label>Influx window <input name="influxWindow" /></label>
-            <button type="submit">Save cache</button>
+          <form id="global-form" class="card">
+            <h2>Appearance</h2>
+            <label>Logo Text <input name="logoText" maxlength="32" placeholder="LUX" /></label>
+            <h2>General</h2>
+            <div class="inline">
+              <label>Cache TTL (seconds) <input name="cacheTtlSeconds" type="number" min="5" max="3600" /></label>
+              <label>Influx window <input name="influxWindow" /></label>
+            </div>
+            <button type="submit">Save settings</button>
           </form>
           <div id="sources"></div>
         </section>

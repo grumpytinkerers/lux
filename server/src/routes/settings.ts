@@ -18,6 +18,7 @@ settingsRouter.put("/", (req, res) => {
     updateGlobalSettings({
       cacheTtlSeconds: req.body?.cacheTtlSeconds,
       influxWindow: req.body?.influxWindow,
+      logoText: req.body?.logoText,
     });
     resetCache();
     res.json(publicSettings());

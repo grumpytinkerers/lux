@@ -45,6 +45,13 @@ function applyChrome() {
   banner.hidden = !(signedIn && state.me.mustChangePassword);
 }
 
+function applyLogoText(value) {
+  const text = String(value || "").trim() || "LUX";
+  const logo = $("brand-logo");
+  if (logo) logo.textContent = text;
+  document.title = text;
+}
+
 async function refreshMe() {
   const { res, data } = await api("/api/auth/me");
   state.me = res.ok ? data.user : null;
@@ -85,6 +92,7 @@ async function loadDashboard() {
     $("dash-grid").innerHTML = "";
     return;
   }
+  applyLogoText(data.logoText);
   $("dash-status").textContent = "Live preview. Hover WAN or VPN addresses to reveal them.";
   const hosts = Array.isArray(data.hosts) ? data.hosts : [];
   const hostCards = hosts.map((h) => {
@@ -147,8 +155,10 @@ async function loadSettings() {
     return;
   }
   state.settings = data;
+  $("global-form").logoText.value = data.logoText || "LUX";
   $("global-form").cacheTtlSeconds.value = data.cacheTtlSeconds;
   $("global-form").influxWindow.value = data.influxWindow;
+  applyLogoText(data.logoText);
   $("sources").innerHTML = data.sources.map(sourceCard).join("");
 }
 
@@ -205,6 +215,7 @@ $("global-form").addEventListener("submit", async (event) => {
     body: JSON.stringify({
       cacheTtlSeconds: Number(form.cacheTtlSeconds.value),
       influxWindow: form.influxWindow.value,
+      logoText: form.logoText.value,
     }),
   });
   await loadSettings();

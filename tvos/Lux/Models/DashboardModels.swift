@@ -1599,10 +1599,11 @@ struct DashboardPayload: Codable, Hashable {
     var uptime: UptimeInfo
     var glance: String
     var sleipnir: String
+    var logoText: String?
 
     enum CodingKeys: String, CodingKey {
         case generatedAt, cacheTtlSeconds, sources, hosts, wan, vpn, speedtest, adguard, streams
-        case media, storage, containers, lanClients, xyops, alerts, uptime, glance, sleipnir
+        case media, storage, containers, lanClients, xyops, alerts, uptime, glance, sleipnir, logoText
     }
 
     init(
@@ -1623,7 +1624,8 @@ struct DashboardPayload: Codable, Hashable {
         alerts: AlertSummary = AlertSummary(),
         uptime: UptimeInfo = UptimeInfo(),
         glance: String = "unconfigured",
-        sleipnir: String = "unconfigured"
+        sleipnir: String = "unconfigured",
+        logoText: String? = nil
     ) {
         self.generatedAt = generatedAt
         self.cacheTtlSeconds = cacheTtlSeconds
@@ -1643,6 +1645,7 @@ struct DashboardPayload: Codable, Hashable {
         self.uptime = uptime
         self.glance = glance
         self.sleipnir = sleipnir
+        self.logoText = logoText
     }
 
     init(from decoder: Decoder) throws {
@@ -1665,5 +1668,6 @@ struct DashboardPayload: Codable, Hashable {
         uptime = Decode.value(c, .uptime, UptimeInfo())
         glance = Decode.value(c, .glance, "unconfigured")
         sleipnir = Decode.value(c, .sleipnir, "unconfigured")
+        logoText = try? c.decodeIfPresent(String.self, forKey: .logoText)
     }
 }
