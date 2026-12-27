@@ -81,6 +81,7 @@ function mergeStored(raw: Partial<StoredSettings> | null): StoredSettings {
     const current = base.sources[def.id]!;
     if (typeof incoming.enabled === "boolean") current.enabled = incoming.enabled;
     if (typeof incoming.baseUrl === "string" && incoming.baseUrl.trim()) current.baseUrl = incoming.baseUrl.trim();
+    if (def.id === "sleipnir" && current.baseUrl === "http://sleipnir:8080") current.baseUrl = def.defaultUrl;
     const poll = Number(incoming.pollIntervalSeconds);
     if (Number.isFinite(poll) && poll >= 5) current.pollIntervalSeconds = Math.floor(poll);
     if (typeof incoming.db === "string" && incoming.db.trim()) current.db = incoming.db.trim();

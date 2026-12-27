@@ -183,7 +183,7 @@ export const SOURCE_CATALOG: SourceDef[] = [
     id: "sleipnir",
     name: "Sleipnir",
     group: "infra",
-    defaultUrl: "http://sleipnir:8080",
+    defaultUrl: "https://speed.valhal.uk",
     defaultEnabled: true,
     defaultPollSeconds: 60,
     fields: [apiKeyField("API key (optional)")],

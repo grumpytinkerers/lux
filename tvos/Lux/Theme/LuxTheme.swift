@@ -1,16 +1,22 @@
 import SwiftUI
 
 enum LuxTheme {
-    static let background = Color(red: 0.05, green: 0.06, blue: 0.10)
-    static let card = Color(red: 0.10, green: 0.12, blue: 0.18)
-    static let cardAlt = Color(red: 0.13, green: 0.16, blue: 0.24)
+    static let background = Color(hex: "121214")
+    static let card = Color(hex: "1E1E22")
+    static let cardAlt = Color(hex: "2C2C30")
+    static let border = Color(hex: "2C2C30")
     static let text = Color.white
     static let muted = Color.white.opacity(0.62)
-    static let accent = Color(red: 0.91, green: 0.77, blue: 0.41)
-    static let good = Color(red: 0.38, green: 0.82, blue: 0.55)
-    static let warn = Color(red: 0.96, green: 0.70, blue: 0.28)
-    static let bad = Color(red: 0.94, green: 0.38, blue: 0.38)
-    static let border = Color.white.opacity(0.14)
+    static let accent = Color(hex: "FF453A")
+    static let good = Color(hex: "34C759")
+    static let warn = Color(hex: "FFD60A")
+    static let bad = Color(hex: "FF453A")
+    static let sys = Color(hex: "FF453A")
+    static let user = Color(hex: "34C759")
+    static let iowait = Color(hex: "BF5AF2")
+    static let steal = Color(hex: "FFD60A")
+    static let upload = Color(hex: "FF9F0A")
+    static let download = Color(hex: "34C759")
 
     static func alertColor(_ level: String) -> Color {
         switch level {
@@ -18,6 +24,26 @@ enum LuxTheme {
         case "warn": return warn
         default: return good
         }
+    }
+
+    static func gaugeColor(_ percent: Double?) -> Color {
+        let value = percent ?? 0
+        if value >= 85 { return bad }
+        if value >= 65 { return warn }
+        return good
+    }
+}
+
+extension Color {
+    init(hex: String) {
+        let cleaned = hex.trimmingCharacters(in: CharacterSet.alphanumerics.inverted)
+        var value: UInt64 = 0
+        Scanner(string: cleaned).scanHexInt64(&value)
+        self.init(
+            red: Double((value >> 16) & 0xFF) / 255,
+            green: Double((value >> 8) & 0xFF) / 255,
+            blue: Double(value & 0xFF) / 255
+        )
     }
 }
 
@@ -37,6 +63,11 @@ enum Formatters {
         return String(format: "%.0f%%", value)
     }
 
+    static func percent1(_ value: Double?) -> String {
+        guard let value else { return "n/a" }
+        return String(format: "%.1f%%", value)
+    }
+
     static func tb(_ value: Double?) -> String {
         guard let value else { return "n/a" }
         return String(format: "%.1f TB", value)
@@ -52,11 +83,27 @@ enum Formatters {
         return "\(hours)h \(minutes)m"
     }
 
-    static func bytes(_ value: Double) -> String {
+    static func bytes(_ value: Double?) -> String {
+        guard let value else { return "n/a" }
+        if value >= 1_000_000_000_000 { return String(format: "%.1f TB", value / 1_000_000_000_000) }
         if value >= 1_000_000_000 { return String(format: "%.1f GB", value / 1_000_000_000) }
         if value >= 1_000_000 { return String(format: "%.1f MB", value / 1_000_000) }
         if value >= 1_000 { return String(format: "%.0f KB", value / 1_000) }
         return String(format: "%.0f B", value)
+    }
+
+    static func bps(_ value: Double?) -> String {
+        guard let value else { return "n/a" }
+        let bits = value * 8
+        if bits >= 1_000_000_000 { return String(format: "%.1f Gbps", bits / 1_000_000_000) }
+        if bits >= 1_000_000 { return String(format: "%.1f Mbps", bits / 1_000_000) }
+        if bits >= 1_000 { return String(format: "%.0f Kbps", bits / 1_000) }
+        return String(format: "%.0f bps", bits)
+    }
+
+    static func temp(_ value: Double?) -> String {
+        guard let value else { return "n/a" }
+        return String(format: "%.0f C", value)
     }
 
     static func clock(_ date: Date) -> String {

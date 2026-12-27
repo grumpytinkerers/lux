@@ -35,7 +35,7 @@ When a token is configured, send `Authorization: Bearer <token>` or `X-API-Key: 
 
 - `server/` collector, API, and web UI
 - `Dockerfile` multi-stage image
-- `tvos/` native Apple TV wallboard (XcodeGen + SwiftUI)
+- `tvos/` native Apple TV app (XcodeGen + SwiftUI)
 
 ## Apple TV
 

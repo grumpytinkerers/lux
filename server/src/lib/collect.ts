@@ -1,9 +1,10 @@
 import { SOURCE_CATALOG } from "./catalog.js";
 import {
+  joinContainerTelemetry,
   shapeAdguard,
   shapeAlerts,
   shapeContainersDetailed,
-  shapeHostsForDashboard,
+  shapeHostTelemetry,
   shapeLanClients,
   shapeMediaPipeline,
   shapeSpeedtest,
@@ -16,7 +17,9 @@ import {
 } from "./dashboard.js";
 import { httpRequest, joinUrl } from "./http.js";
 import {
+  CONTAINER_MEASUREMENTS,
   HOST_MEASUREMENTS,
+  MEASUREMENT_LIMITS,
   NETWORK_MEASUREMENTS,
   queryInflux,
 } from "./influx.js";
@@ -60,6 +63,10 @@ function num(value: unknown): number | null {
   return Number.isFinite(n) ? n : null;
 }
 
+function sleipnirHasToken(): boolean {
+  return Boolean(loadSettings().sources.sleipnir?.secrets.apiKey);
+}
+
 async function safeJson(id: string, path: string): Promise<{ ok: boolean; status: SourceStatus["status"]; data: unknown; message?: string }> {
   const stored = loadSettings().sources[id];
   const def = SOURCE_CATALOG.find((s) => s.id === id)!;
@@ -97,14 +104,14 @@ async function collectInflux(): Promise<{ status: SourceStatus; measurements: Re
   if (!stored.enabled) return { status: { ...base, status: "disabled" }, measurements: {} };
   if (!stored.secrets.token) return { status: { ...base, status: "unconfigured", message: "token missing" }, measurements: {} };
 
-  const names = [...HOST_MEASUREMENTS, ...NETWORK_MEASUREMENTS, "xyops_raw"];
+  const names = [...HOST_MEASUREMENTS, ...NETWORK_MEASUREMENTS, ...CONTAINER_MEASUREMENTS, "xyops_raw"];
   const measurements: Record<string, Record<string, unknown>[]> = {};
   let anyOk = false;
   let lastError = "";
   await Promise.all(
     names.map(async (name) => {
       try {
-        measurements[name] = await queryInflux(name);
+        measurements[name] = await queryInflux(name, "", MEASUREMENT_LIMITS[name] ?? 200);
         anyOk = true;
       } catch (err) {
         measurements[name] = [];
@@ -122,6 +129,7 @@ async function collectInflux(): Promise<{ status: SourceStatus; measurements: Re
 }
 
 function shapeHosts(measurements: Record<string, Record<string, unknown>[]>) {
+  const telemetry = shapeHostTelemetry(measurements);
   const cpu = latestBy(measurements.cpu ?? [], (r) => `${r.host ?? ""}:${r.cpu ?? "cpu-total"}`).filter(
     (r) => !r.cpu || r.cpu === "cpu-total",
   );
@@ -141,18 +149,32 @@ function shapeHosts(measurements: Record<string, Record<string, unknown>[]>) {
   for (const row of cpu) {
     const host = String(row.host ?? "unknown");
     const idle = num(row.usage_idle);
+    const rich = telemetry.find((item) => item.host === host);
     touch(host).cpu = {
-      usagePercent: idle === null ? null : Math.round((100 - idle) * 10) / 10,
+      usagePercent: idle === null ? rich?.cpuPercent ?? null : Math.round((100 - idle) * 10) / 10,
+      sysPct: rich?.cpu.sysPct ?? null,
+      userPct: rich?.cpu.userPct ?? null,
+      iowaitPct: rich?.cpu.iowaitPct ?? null,
+      stealPct: rich?.cpu.stealPct ?? null,
+      idlePct: rich?.cpu.idlePct ?? null,
+      cores: rich?.cpu.cores ?? [],
+      coreCount: rich?.coreCount ?? null,
       time: row.time ?? null,
     };
   }
   for (const row of mem) {
     const host = String(row.host ?? "unknown");
+    const rich = telemetry.find((item) => item.host === host);
     touch(host).mem = {
-      usedPercent: num(row.used_percent),
+      usedPercent: num(row.used_percent) ?? rich?.memPercent ?? null,
       used: num(row.used),
       total: num(row.total),
       available: num(row.available),
+      freeBytes: rich?.mem.freeBytes ?? num(row.free),
+      usedBytes: rich?.mem.usedBytes ?? num(row.used),
+      cachedBytes: rich?.mem.cachedBytes ?? num(row.cached),
+      totalBytes: rich?.mem.totalBytes ?? num(row.total),
+      usedPct: rich?.mem.usedPct ?? num(row.used_percent),
       time: row.time ?? null,
     };
   }
@@ -197,6 +219,17 @@ function shapeHosts(measurements: Record<string, Record<string, unknown>[]>) {
     (touch(host).smart as unknown[]).push(row);
   }
 
+  for (const item of telemetry) {
+    const host = touch(item.host);
+    host.network = item.network;
+    host.diskIo = item.diskIo;
+    host.tempC = item.tempC;
+    host.coreCount = item.coreCount;
+    if (!host.cpu) host.cpu = item.cpu;
+    if (!host.mem) host.mem = item.mem;
+    if (!host.system) host.system = item.system;
+  }
+
   return { hosts: [...hosts.values()] };
 }
 
@@ -227,6 +260,7 @@ async function collectLiveSources(): Promise<{
 }> {
   const statuses: Record<string, SourceStatus> = {};
   const live: Record<string, unknown> = {};
+  const sleipnirPath = sleipnirHasToken() ? "/api/v1/results/latest" : "/api/speedtest/latest";
 
   const jobs: Array<[string, string, string]> = [
     ["docker", "Docker Socket Proxy", "/containers/json?all=1"],
@@ -244,7 +278,7 @@ async function collectLiveSources(): Promise<{
     ["glance", "Glance", "/"],
     ["adguard", "AdGuard Home", "/control/stats"],
     ["xyops", "xyOps", "/api/app/ping"],
-    ["sleipnir", "Sleipnir", "/api/v1/results/latest"],
+    ["sleipnir", "Sleipnir", sleipnirPath],
     ["homeassistant", "Home Assistant", "/api/"],
   ];
 
@@ -265,7 +299,8 @@ async function collectLiveSources(): Promise<{
   );
 
   if (statuses.sleipnir?.status !== "ok") {
-    const health = await safeJson("sleipnir", "/healthz");
+    const fallbackPath = sleipnirHasToken() ? "/healthz" : "/chart.json?range=24h";
+    const health = await safeJson("sleipnir", fallbackPath);
     if (health.ok) {
       statuses.sleipnir = {
         ...statuses.sleipnir!,
@@ -273,6 +308,7 @@ async function collectLiveSources(): Promise<{
         message: undefined,
         collectedAt: new Date().toISOString(),
       };
+      if (!live.sleipnir) live.sleipnir = health.data;
     } else if (statuses.sleipnir?.message === "http 404") {
       statuses.sleipnir = {
         ...statuses.sleipnir,
@@ -315,25 +351,37 @@ function plexSessionsPath(): string {
   return `/status/sessions${q}`;
 }
 
-function tautulliPath(): string {
+function tautulliPath(cmd = "get_activity"): string {
   const key = loadSettings().sources.tautulli?.secrets.apiKey ?? "";
-  return `/api/v2?apikey=${encodeURIComponent(key)}&cmd=get_activity`;
+  return `/api/v2?apikey=${encodeURIComponent(key)}&cmd=${encodeURIComponent(cmd)}`;
 }
 
-function shapeContainers(live: unknown, statsById: Record<string, unknown>) {
-  const detailed = shapeContainersDetailed(live, statsById);
+function shapeContainers(live: unknown, statsById: Record<string, unknown>, measurements: Record<string, Record<string, unknown>[]>) {
+  const detailed = joinContainerTelemetry(shapeContainersDetailed(live, statsById), measurements);
   return {
     containers: detailed.items.map((item) => ({
       id: item.id,
+      name: item.name,
       names: item.names,
       image: item.image,
+      host: item.host,
       state: item.state,
       status: item.status,
+      health: item.health,
       healthy: item.healthy,
       cpuPercent: item.cpuPercent,
+      cpuPct: item.cpuPct,
       memBytes: item.memBytes,
+      memUsedBytes: item.memUsedBytes,
+      memLimitBytes: item.memLimitBytes,
       memPercent: item.memPercent,
+      memPct: item.memPct,
+      netRxBytes: item.netRxBytes,
+      netTxBytes: item.netTxBytes,
+      blockReadBytes: item.blockReadBytes,
+      blockWriteBytes: item.blockWriteBytes,
       uptimeSeconds: item.uptimeSeconds,
+      uptime: item.uptime,
     })),
   };
 }
@@ -362,6 +410,10 @@ export async function collectSnapshot(): Promise<Snapshot> {
     ...livePack.statuses,
   };
 
+  const sleipnirHistoryPath = sleipnirHasToken()
+    ? "/api/v1/results?sort=-created_at&page[size]=48&filter[status]=completed"
+    : "/chart.json?range=24h";
+
   const [
     sleipnirHistory,
     xyopsAlerts,
@@ -370,21 +422,29 @@ export async function collectSnapshot(): Promise<Snapshot> {
     tracearrV2,
     gluetunVpn,
     dockerStats,
+    seerrRequests,
+    tautulliUsers,
+    tautulliStats,
+    tdarrNodes,
   ] = await Promise.all([
-    extraJson("sleipnir", "/api/v1/results?sort=-created_at&page[size]=30"),
+    extraJson("sleipnir", sleipnirHistoryPath),
     extraJson("xyops", "/api/app/search_alerts/v1?query=active:true&limit=50&sort_dir=-1"),
     extraJson("xyops", "/api/app/get_active_servers/v1"),
     extraJson("tracearr", "/api/v1/public/history?pageSize=20"),
     extraJson("tracearr", "/api/v2/public/streams"),
     extraJson("gluetun", "/v1/vpn/status"),
     collectDockerStats(livePack.live.docker),
+    extraJson("seerr", "/api/v1/request?take=20&skip=0&sort=added"),
+    extraJson("tautulli", tautulliPath("get_users")),
+    extraJson("tautulli", tautulliPath("get_home_stats")),
+    extraJson("tdarr", "/api/v2/get-nodes"),
   ]);
 
   const hosts = shapeHosts(influx.measurements);
   const network = shapeNetwork(influx.measurements, livePack.live);
   const media = shapeMedia(livePack.live);
-  const containers = shapeContainers(livePack.live.docker, dockerStats);
-  const dashboardHosts = shapeHostsForDashboard(hosts.hosts);
+  const containers = shapeContainers(livePack.live.docker, dockerStats, influx.measurements);
+  const dashboardHosts = shapeHostTelemetry(influx.measurements);
   const storage = shapeStorage(hosts.hosts);
   const speedtest = shapeSpeedtest(livePack.live.sleipnir, sleipnirHistory);
   const wan = shapeWan(network.wan, influx.measurements.router_wan ?? [], influx.measurements.net ?? []);
@@ -402,12 +462,11 @@ export async function collectSnapshot(): Promise<Snapshot> {
     tracearrHistory,
     livePack.live.tautulli,
     livePack.live.plex,
+    { users: tautulliUsers, homeStats: tautulliStats },
   );
-  const pipeline = shapeMediaPipeline(livePack.live);
-  const lanClients = shapeLanClients(
-    latestBy(influx.measurements.lan_clients ?? [], (r) => String(r.mac ?? r.ip ?? r.hostname ?? JSON.stringify(r))),
-  );
-  const containerSummary = shapeContainersDetailed(livePack.live.docker, dockerStats);
+  const pipeline = shapeMediaPipeline(livePack.live, { seerrRequests, tdarrNodes });
+  const lanClients = shapeLanClients(influx.measurements.lan_clients ?? []);
+  const containerSummary = joinContainerTelemetry(shapeContainersDetailed(livePack.live.docker, dockerStats), influx.measurements);
   const alerts = shapeAlerts({
     sources,
     xyopsActive: xyops.activeCount,

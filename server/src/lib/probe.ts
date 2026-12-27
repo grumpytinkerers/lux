@@ -95,7 +95,7 @@ function probePath(id: string, stored: StoredSource): string {
     case "xyops":
       return "/api/app/ping";
     case "sleipnir":
-      return "/healthz";
+      return "/api/speedtest/latest";
     case "homeassistant":
       return "/api/";
     default:

@@ -100,6 +100,31 @@ function tryParseJsonLines(text: string): unknown {
   }
 }
 
-export const HOST_MEASUREMENTS = ["cpu", "mem", "system", "disk", "net", "mdstat", "smart"] as const;
+export const HOST_MEASUREMENTS = ["cpu", "mem", "system", "disk", "diskio", "net", "netstat", "sensors", "mdstat", "smart"] as const;
 export const NETWORK_MEASUREMENTS = ["router_wan", "lan_clients", "gluetun_publicip", "gluetun_vpn", "adguard_raw"] as const;
+export const CONTAINER_MEASUREMENTS = [
+  "docker_container_cpu",
+  "docker_container_mem",
+  "docker_container_net",
+  "docker_container_blkio",
+] as const;
 export const RAW_MEASUREMENTS = ["xyops_raw"] as const;
+
+export const MEASUREMENT_LIMITS: Record<string, number> = {
+  cpu: 800,
+  mem: 200,
+  system: 200,
+  disk: 300,
+  diskio: 400,
+  net: 400,
+  netstat: 200,
+  sensors: 200,
+  mdstat: 100,
+  smart: 200,
+  router_wan: 200,
+  lan_clients: 600,
+  docker_container_cpu: 400,
+  docker_container_mem: 400,
+  docker_container_net: 400,
+  docker_container_blkio: 400,
+};

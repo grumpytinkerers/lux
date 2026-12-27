@@ -20,7 +20,7 @@ const EXPECTED: Record<string, string> = {
   glance: "http://glance:8080",
   adguard: "http://adguard:80",
   xyops: "http://xyops:5522",
-  sleipnir: "http://sleipnir:8080",
+  sleipnir: "https://speed.valhal.uk",
   homeassistant: "http://homeassistant:8123",
 };
 

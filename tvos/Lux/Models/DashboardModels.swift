@@ -57,20 +57,24 @@ struct SpeedSample: Codable, Hashable, Identifiable {
     var downloadMbps: Double?
     var uploadMbps: Double?
     var pingMs: Double?
+    var jitterMs: Double?
+    var lossPct: Double?
     var status: String
     var server: String
     var id: String { idValue }
 
     enum CodingKeys: String, CodingKey {
-        case id, time, downloadMbps, uploadMbps, pingMs, status, server
+        case id, time, downloadMbps, uploadMbps, pingMs, jitterMs, lossPct, status, server
     }
 
-    init(idValue: String = UUID().uuidString, time: String? = nil, downloadMbps: Double? = nil, uploadMbps: Double? = nil, pingMs: Double? = nil, status: String = "completed", server: String = "") {
+    init(idValue: String = UUID().uuidString, time: String? = nil, downloadMbps: Double? = nil, uploadMbps: Double? = nil, pingMs: Double? = nil, jitterMs: Double? = nil, lossPct: Double? = nil, status: String = "completed", server: String = "") {
         self.idValue = idValue
         self.time = time
         self.downloadMbps = downloadMbps
         self.uploadMbps = uploadMbps
         self.pingMs = pingMs
+        self.jitterMs = jitterMs
+        self.lossPct = lossPct
         self.status = status
         self.server = server
     }
@@ -86,6 +90,8 @@ struct SpeedSample: Codable, Hashable, Identifiable {
         downloadMbps = try? c.decodeIfPresent(Double.self, forKey: .downloadMbps)
         uploadMbps = try? c.decodeIfPresent(Double.self, forKey: .uploadMbps)
         pingMs = try? c.decodeIfPresent(Double.self, forKey: .pingMs)
+        jitterMs = try? c.decodeIfPresent(Double.self, forKey: .jitterMs)
+        lossPct = try? c.decodeIfPresent(Double.self, forKey: .lossPct)
         status = Decode.value(c, .status, "unknown")
         server = Decode.value(c, .server, "")
     }
@@ -97,6 +103,8 @@ struct SpeedSample: Codable, Hashable, Identifiable {
         try c.encodeIfPresent(downloadMbps, forKey: .downloadMbps)
         try c.encodeIfPresent(uploadMbps, forKey: .uploadMbps)
         try c.encodeIfPresent(pingMs, forKey: .pingMs)
+        try c.encodeIfPresent(jitterMs, forKey: .jitterMs)
+        try c.encodeIfPresent(lossPct, forKey: .lossPct)
         try c.encode(status, forKey: .status)
         try c.encode(server, forKey: .server)
     }
@@ -107,6 +115,7 @@ struct SpeedtestInfo: Codable, Hashable {
     var uploadMbps: Double?
     var pingMs: Double?
     var jitterMs: Double?
+    var lossPct: Double?
     var status: String
     var testedAt: String?
     var server: String
@@ -118,6 +127,7 @@ struct SpeedtestInfo: Codable, Hashable {
         uploadMbps: Double? = nil,
         pingMs: Double? = nil,
         jitterMs: Double? = nil,
+        lossPct: Double? = nil,
         status: String = "unconfigured",
         testedAt: String? = nil,
         server: String = "",
@@ -128,6 +138,7 @@ struct SpeedtestInfo: Codable, Hashable {
         self.uploadMbps = uploadMbps
         self.pingMs = pingMs
         self.jitterMs = jitterMs
+        self.lossPct = lossPct
         self.status = status
         self.testedAt = testedAt
         self.server = server
@@ -141,6 +152,7 @@ struct SpeedtestInfo: Codable, Hashable {
         uploadMbps = try? c.decodeIfPresent(Double.self, forKey: .uploadMbps)
         pingMs = try? c.decodeIfPresent(Double.self, forKey: .pingMs)
         jitterMs = try? c.decodeIfPresent(Double.self, forKey: .jitterMs)
+        lossPct = try? c.decodeIfPresent(Double.self, forKey: .lossPct)
         status = Decode.value(c, .status, "unconfigured")
         testedAt = try? c.decodeIfPresent(String.self, forKey: .testedAt)
         server = Decode.value(c, .server, "")
@@ -154,14 +166,18 @@ struct WanInfo: Codable, Hashable {
     var publicIp: String
     var rxBytes: Double?
     var txBytes: Double?
+    var rxBps: Double?
+    var txBps: Double?
     var rxHistory: [HistoryPoint]
     var txHistory: [HistoryPoint]
 
-    init(ip: String = "", publicIp: String = "", rxBytes: Double? = nil, txBytes: Double? = nil, rxHistory: [HistoryPoint] = [], txHistory: [HistoryPoint] = []) {
+    init(ip: String = "", publicIp: String = "", rxBytes: Double? = nil, txBytes: Double? = nil, rxBps: Double? = nil, txBps: Double? = nil, rxHistory: [HistoryPoint] = [], txHistory: [HistoryPoint] = []) {
         self.ip = ip
         self.publicIp = publicIp
         self.rxBytes = rxBytes
         self.txBytes = txBytes
+        self.rxBps = rxBps
+        self.txBps = txBps
         self.rxHistory = rxHistory
         self.txHistory = txHistory
     }
@@ -172,6 +188,8 @@ struct WanInfo: Codable, Hashable {
         publicIp = Decode.value(c, .publicIp, ip)
         rxBytes = try? c.decodeIfPresent(Double.self, forKey: .rxBytes)
         txBytes = try? c.decodeIfPresent(Double.self, forKey: .txBytes)
+        rxBps = try? c.decodeIfPresent(Double.self, forKey: .rxBps)
+        txBps = try? c.decodeIfPresent(Double.self, forKey: .txBps)
         rxHistory = Decode.value(c, .rxHistory, [])
         txHistory = Decode.value(c, .txHistory, [])
     }
@@ -218,9 +236,14 @@ struct AdGuardInfo: Codable, Hashable {
     var blocked: Int
     var allowed: Int
     var blockPercent: Double
+    var blockRatePct: Double
     var avgProcessingMs: Double?
+    var hourlyQueries: [Double]
+    var hourlyBlocked: [Double]
     var topBlocked: [NamedCount]
     var topQueried: [NamedCount]
+    var topBlockedDomains: [NamedCount]
+    var topQueriedDomains: [NamedCount]
     var topBlockedDomain: String
 
     init(
@@ -228,18 +251,28 @@ struct AdGuardInfo: Codable, Hashable {
         blocked: Int = 0,
         allowed: Int = 0,
         blockPercent: Double = 0,
+        blockRatePct: Double? = nil,
         avgProcessingMs: Double? = nil,
+        hourlyQueries: [Double] = [],
+        hourlyBlocked: [Double] = [],
         topBlocked: [NamedCount] = [],
         topQueried: [NamedCount] = [],
+        topBlockedDomains: [NamedCount] = [],
+        topQueriedDomains: [NamedCount] = [],
         topBlockedDomain: String = ""
     ) {
         self.queries = queries
         self.blocked = blocked
         self.allowed = allowed
         self.blockPercent = blockPercent
+        self.blockRatePct = blockRatePct ?? blockPercent
         self.avgProcessingMs = avgProcessingMs
+        self.hourlyQueries = hourlyQueries
+        self.hourlyBlocked = hourlyBlocked
         self.topBlocked = topBlocked
         self.topQueried = topQueried
+        self.topBlockedDomains = topBlockedDomains.isEmpty ? topBlocked : topBlockedDomains
+        self.topQueriedDomains = topQueriedDomains.isEmpty ? topQueried : topQueriedDomains
         self.topBlockedDomain = topBlockedDomain
     }
 
@@ -248,17 +281,115 @@ struct AdGuardInfo: Codable, Hashable {
         queries = Decode.value(c, .queries, 0)
         blocked = Decode.value(c, .blocked, 0)
         allowed = Decode.value(c, .allowed, 0)
-        blockPercent = Decode.value(c, .blockPercent, 0)
+        blockPercent = Decode.value(c, .blockPercent, Decode.value(c, .blockRatePct, 0))
+        blockRatePct = Decode.value(c, .blockRatePct, blockPercent)
         avgProcessingMs = try? c.decodeIfPresent(Double.self, forKey: .avgProcessingMs)
-        topBlocked = Decode.value(c, .topBlocked, [])
-        topQueried = Decode.value(c, .topQueried, [])
+        hourlyQueries = Self.decodeSeries(c, .hourlyQueries)
+        hourlyBlocked = Self.decodeSeries(c, .hourlyBlocked)
+        topBlocked = Decode.value(c, .topBlocked, Decode.value(c, .topBlockedDomains, []))
+        topQueried = Decode.value(c, .topQueried, Decode.value(c, .topQueriedDomains, []))
+        topBlockedDomains = Decode.value(c, .topBlockedDomains, topBlocked)
+        topQueriedDomains = Decode.value(c, .topQueriedDomains, topQueried)
         topBlockedDomain = Decode.value(c, .topBlockedDomain, topBlocked.first?.name ?? "")
+    }
+
+    private static func decodeSeries(_ c: KeyedDecodingContainer<CodingKeys>, _ key: CodingKeys) -> [Double] {
+        if let values = try? c.decodeIfPresent([Double].self, forKey: key) { return values }
+        if let values = try? c.decodeIfPresent([Int].self, forKey: key) { return values.map(Double.init) }
+        return []
+    }
+}
+
+struct HostCore: Codable, Hashable, Identifiable {
+    var id: String
+    var sysPct: Double?
+    var userPct: Double?
+    var iowaitPct: Double?
+    var totalPct: Double?
+
+    init(id: String, sysPct: Double? = nil, userPct: Double? = nil, iowaitPct: Double? = nil, totalPct: Double? = nil) {
+        self.id = id
+        self.sysPct = sysPct
+        self.userPct = userPct
+        self.iowaitPct = iowaitPct
+        self.totalPct = totalPct
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = Decode.value(c, .id, "cpu0")
+        sysPct = try? c.decodeIfPresent(Double.self, forKey: .sysPct)
+        userPct = try? c.decodeIfPresent(Double.self, forKey: .userPct)
+        iowaitPct = try? c.decodeIfPresent(Double.self, forKey: .iowaitPct)
+        totalPct = try? c.decodeIfPresent(Double.self, forKey: .totalPct)
     }
 }
 
 struct HostCpu: Codable, Hashable {
     var usagePercent: Double?
+    var sysPct: Double?
+    var userPct: Double?
+    var iowaitPct: Double?
+    var stealPct: Double?
+    var idlePct: Double?
+    var cores: [HostCore]
+    var coreCount: Double?
+    var uptimeSeconds: Double?
+    var load1: Double?
+    var load5: Double?
+    var load15: Double?
+    var tempC: Double?
     var time: String?
+
+    init(
+        usagePercent: Double? = nil,
+        sysPct: Double? = nil,
+        userPct: Double? = nil,
+        iowaitPct: Double? = nil,
+        stealPct: Double? = nil,
+        idlePct: Double? = nil,
+        cores: [HostCore] = [],
+        coreCount: Double? = nil,
+        uptimeSeconds: Double? = nil,
+        load1: Double? = nil,
+        load5: Double? = nil,
+        load15: Double? = nil,
+        tempC: Double? = nil,
+        time: String? = nil
+    ) {
+        self.usagePercent = usagePercent
+        self.sysPct = sysPct
+        self.userPct = userPct
+        self.iowaitPct = iowaitPct
+        self.stealPct = stealPct
+        self.idlePct = idlePct
+        self.cores = cores
+        self.coreCount = coreCount
+        self.uptimeSeconds = uptimeSeconds
+        self.load1 = load1
+        self.load5 = load5
+        self.load15 = load15
+        self.tempC = tempC
+        self.time = time
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        usagePercent = try? c.decodeIfPresent(Double.self, forKey: .usagePercent)
+        sysPct = try? c.decodeIfPresent(Double.self, forKey: .sysPct)
+        userPct = try? c.decodeIfPresent(Double.self, forKey: .userPct)
+        iowaitPct = try? c.decodeIfPresent(Double.self, forKey: .iowaitPct)
+        stealPct = try? c.decodeIfPresent(Double.self, forKey: .stealPct)
+        idlePct = try? c.decodeIfPresent(Double.self, forKey: .idlePct)
+        cores = Decode.value(c, .cores, [])
+        coreCount = try? c.decodeIfPresent(Double.self, forKey: .coreCount)
+        uptimeSeconds = try? c.decodeIfPresent(Double.self, forKey: .uptimeSeconds)
+        load1 = try? c.decodeIfPresent(Double.self, forKey: .load1)
+        load5 = try? c.decodeIfPresent(Double.self, forKey: .load5)
+        load15 = try? c.decodeIfPresent(Double.self, forKey: .load15)
+        tempC = try? c.decodeIfPresent(Double.self, forKey: .tempC)
+        time = try? c.decodeIfPresent(String.self, forKey: .time)
+    }
 }
 
 struct HostMem: Codable, Hashable {
@@ -266,7 +397,50 @@ struct HostMem: Codable, Hashable {
     var used: Double?
     var total: Double?
     var available: Double?
+    var freeBytes: Double?
+    var usedBytes: Double?
+    var cachedBytes: Double?
+    var totalBytes: Double?
+    var usedPct: Double?
     var time: String?
+
+    init(
+        usedPercent: Double? = nil,
+        used: Double? = nil,
+        total: Double? = nil,
+        available: Double? = nil,
+        freeBytes: Double? = nil,
+        usedBytes: Double? = nil,
+        cachedBytes: Double? = nil,
+        totalBytes: Double? = nil,
+        usedPct: Double? = nil,
+        time: String? = nil
+    ) {
+        self.usedPercent = usedPercent
+        self.used = used
+        self.total = total
+        self.available = available
+        self.freeBytes = freeBytes
+        self.usedBytes = usedBytes
+        self.cachedBytes = cachedBytes
+        self.totalBytes = totalBytes
+        self.usedPct = usedPct
+        self.time = time
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        usedPercent = try? c.decodeIfPresent(Double.self, forKey: .usedPercent)
+        used = try? c.decodeIfPresent(Double.self, forKey: .used)
+        total = try? c.decodeIfPresent(Double.self, forKey: .total)
+        available = try? c.decodeIfPresent(Double.self, forKey: .available)
+        freeBytes = (try? c.decodeIfPresent(Double.self, forKey: .freeBytes)) ?? available
+        usedBytes = (try? c.decodeIfPresent(Double.self, forKey: .usedBytes)) ?? used
+        cachedBytes = try? c.decodeIfPresent(Double.self, forKey: .cachedBytes)
+        totalBytes = (try? c.decodeIfPresent(Double.self, forKey: .totalBytes)) ?? total
+        usedPct = (try? c.decodeIfPresent(Double.self, forKey: .usedPct)) ?? usedPercent
+        time = try? c.decodeIfPresent(String.self, forKey: .time)
+    }
 }
 
 struct HostSystem: Codable, Hashable {
@@ -278,16 +452,96 @@ struct HostSystem: Codable, Hashable {
     var time: String?
 }
 
+struct HostNetwork: Codable, Hashable {
+    var interfaceName: String
+    var rxBps: Double?
+    var txBps: Double?
+    var rxTotalBytes: Double?
+    var txTotalBytes: Double?
+    var retransPct: Double?
+    var tcpActive: Double?
+    var tcpPassive: Double?
+    var tcpFails: Double?
+
+    enum CodingKeys: String, CodingKey {
+        case interfaceName = "interface"
+        case rxBps, txBps, rxTotalBytes, txTotalBytes, retransPct, tcpActive, tcpPassive, tcpFails
+    }
+
+    init(
+        interfaceName: String = "eth0",
+        rxBps: Double? = nil,
+        txBps: Double? = nil,
+        rxTotalBytes: Double? = nil,
+        txTotalBytes: Double? = nil,
+        retransPct: Double? = nil,
+        tcpActive: Double? = nil,
+        tcpPassive: Double? = nil,
+        tcpFails: Double? = nil
+    ) {
+        self.interfaceName = interfaceName
+        self.rxBps = rxBps
+        self.txBps = txBps
+        self.rxTotalBytes = rxTotalBytes
+        self.txTotalBytes = txTotalBytes
+        self.retransPct = retransPct
+        self.tcpActive = tcpActive
+        self.tcpPassive = tcpPassive
+        self.tcpFails = tcpFails
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        interfaceName = Decode.value(c, .interfaceName, "eth0")
+        rxBps = try? c.decodeIfPresent(Double.self, forKey: .rxBps)
+        txBps = try? c.decodeIfPresent(Double.self, forKey: .txBps)
+        rxTotalBytes = try? c.decodeIfPresent(Double.self, forKey: .rxTotalBytes)
+        txTotalBytes = try? c.decodeIfPresent(Double.self, forKey: .txTotalBytes)
+        retransPct = try? c.decodeIfPresent(Double.self, forKey: .retransPct)
+        tcpActive = try? c.decodeIfPresent(Double.self, forKey: .tcpActive)
+        tcpPassive = try? c.decodeIfPresent(Double.self, forKey: .tcpPassive)
+        tcpFails = try? c.decodeIfPresent(Double.self, forKey: .tcpFails)
+    }
+}
+
+struct HostDiskIo: Codable, Hashable {
+    var readBps: Double?
+    var writeBps: Double?
+    var readTotalBytes: Double?
+    var writeTotalBytes: Double?
+
+    init(readBps: Double? = nil, writeBps: Double? = nil, readTotalBytes: Double? = nil, writeTotalBytes: Double? = nil) {
+        self.readBps = readBps
+        self.writeBps = writeBps
+        self.readTotalBytes = readTotalBytes
+        self.writeTotalBytes = writeTotalBytes
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        readBps = try? c.decodeIfPresent(Double.self, forKey: .readBps)
+        writeBps = try? c.decodeIfPresent(Double.self, forKey: .writeBps)
+        readTotalBytes = try? c.decodeIfPresent(Double.self, forKey: .readTotalBytes)
+        writeTotalBytes = try? c.decodeIfPresent(Double.self, forKey: .writeTotalBytes)
+    }
+}
+
 struct HostInfo: Codable, Hashable, Identifiable {
     var host: String
     var online: Bool
     var cpu: HostCpu?
     var mem: HostMem?
     var system: HostSystem?
+    var network: HostNetwork?
+    var diskIo: HostDiskIo?
     var cpuPercent: Double?
     var memPercent: Double?
     var uptimeSeconds: Double?
     var load1: Double?
+    var load5: Double?
+    var load15: Double?
+    var tempC: Double?
+    var coreCount: Double?
     var id: String { host }
 
     init(
@@ -296,20 +550,32 @@ struct HostInfo: Codable, Hashable, Identifiable {
         cpu: HostCpu? = nil,
         mem: HostMem? = nil,
         system: HostSystem? = nil,
+        network: HostNetwork? = nil,
+        diskIo: HostDiskIo? = nil,
         cpuPercent: Double? = nil,
         memPercent: Double? = nil,
         uptimeSeconds: Double? = nil,
-        load1: Double? = nil
+        load1: Double? = nil,
+        load5: Double? = nil,
+        load15: Double? = nil,
+        tempC: Double? = nil,
+        coreCount: Double? = nil
     ) {
         self.host = host
         self.online = online
         self.cpu = cpu
         self.mem = mem
         self.system = system
+        self.network = network
+        self.diskIo = diskIo
         self.cpuPercent = cpuPercent
         self.memPercent = memPercent
         self.uptimeSeconds = uptimeSeconds
         self.load1 = load1
+        self.load5 = load5
+        self.load15 = load15
+        self.tempC = tempC
+        self.coreCount = coreCount
     }
 
     init(from decoder: Decoder) throws {
@@ -319,10 +585,16 @@ struct HostInfo: Codable, Hashable, Identifiable {
         cpu = try? c.decodeIfPresent(HostCpu.self, forKey: .cpu)
         mem = try? c.decodeIfPresent(HostMem.self, forKey: .mem)
         system = try? c.decodeIfPresent(HostSystem.self, forKey: .system)
+        network = try? c.decodeIfPresent(HostNetwork.self, forKey: .network)
+        diskIo = try? c.decodeIfPresent(HostDiskIo.self, forKey: .diskIo)
         cpuPercent = (try? c.decodeIfPresent(Double.self, forKey: .cpuPercent)) ?? cpu?.usagePercent
-        memPercent = (try? c.decodeIfPresent(Double.self, forKey: .memPercent)) ?? mem?.usedPercent
-        uptimeSeconds = (try? c.decodeIfPresent(Double.self, forKey: .uptimeSeconds)) ?? system?.uptime
-        load1 = (try? c.decodeIfPresent(Double.self, forKey: .load1)) ?? system?.load1
+        memPercent = (try? c.decodeIfPresent(Double.self, forKey: .memPercent)) ?? mem?.usedPct ?? mem?.usedPercent
+        uptimeSeconds = (try? c.decodeIfPresent(Double.self, forKey: .uptimeSeconds)) ?? cpu?.uptimeSeconds ?? system?.uptime
+        load1 = (try? c.decodeIfPresent(Double.self, forKey: .load1)) ?? cpu?.load1 ?? system?.load1
+        load5 = (try? c.decodeIfPresent(Double.self, forKey: .load5)) ?? cpu?.load5 ?? system?.load5
+        load15 = (try? c.decodeIfPresent(Double.self, forKey: .load15)) ?? cpu?.load15 ?? system?.load15
+        tempC = (try? c.decodeIfPresent(Double.self, forKey: .tempC)) ?? cpu?.tempC
+        coreCount = (try? c.decodeIfPresent(Double.self, forKey: .coreCount)) ?? cpu?.coreCount ?? system?.nCpus
         if !online {
             online = cpu != nil || mem != nil || system != nil
         }
@@ -405,11 +677,14 @@ struct StreamItem: Codable, Hashable, Identifiable {
     var progressPercent: Double?
     var lat: Double?
     var lon: Double?
+    var lng: Double?
+    var status: String
     var city: String
     var country: String
     var recent: Bool
 
-    var hasCoordinate: Bool { lat != nil && lon != nil }
+    var hasCoordinate: Bool { lat != nil && (lon != nil || lng != nil) }
+    var longitude: Double? { lng ?? lon }
 
     init(
         id: String,
@@ -421,6 +696,8 @@ struct StreamItem: Codable, Hashable, Identifiable {
         progressPercent: Double? = nil,
         lat: Double? = nil,
         lon: Double? = nil,
+        lng: Double? = nil,
+        status: String = "",
         city: String = "",
         country: String = "",
         recent: Bool = false
@@ -434,6 +711,8 @@ struct StreamItem: Codable, Hashable, Identifiable {
         self.progressPercent = progressPercent
         self.lat = lat
         self.lon = lon
+        self.lng = lng ?? lon
+        self.status = status.isEmpty ? playback : status
         self.city = city
         self.country = country
         self.recent = recent
@@ -450,9 +729,31 @@ struct StreamItem: Codable, Hashable, Identifiable {
         progressPercent = try? c.decodeIfPresent(Double.self, forKey: .progressPercent)
         lat = try? c.decodeIfPresent(Double.self, forKey: .lat)
         lon = try? c.decodeIfPresent(Double.self, forKey: .lon)
+        lng = (try? c.decodeIfPresent(Double.self, forKey: .lng)) ?? lon
+        status = Decode.value(c, .status, playback)
         city = Decode.value(c, .city, "")
         country = Decode.value(c, .country, "")
         recent = Decode.value(c, .recent, false)
+    }
+}
+
+struct PlexUserStat: Codable, Hashable, Identifiable {
+    var name: String
+    var plays: Int
+    var duration: Double
+    var id: String { name }
+
+    init(name: String, plays: Int = 0, duration: Double = 0) {
+        self.name = name
+        self.plays = plays
+        self.duration = duration
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        name = Decode.value(c, .name, "Unknown")
+        plays = Decode.value(c, .plays, 0)
+        duration = Decode.value(c, .duration, 0)
     }
 }
 
@@ -461,12 +762,14 @@ struct StreamsInfo: Codable, Hashable {
     var totalMbps: Double
     var active: [StreamItem]
     var recent: [StreamItem]
+    var users: [PlexUserStat]
 
-    init(activeCount: Int = 0, totalMbps: Double = 0, active: [StreamItem] = [], recent: [StreamItem] = []) {
+    init(activeCount: Int = 0, totalMbps: Double = 0, active: [StreamItem] = [], recent: [StreamItem] = [], users: [PlexUserStat] = []) {
         self.activeCount = activeCount
         self.totalMbps = totalMbps
         self.active = active
         self.recent = recent
+        self.users = users
     }
 
     init(from decoder: Decoder) throws {
@@ -475,6 +778,7 @@ struct StreamsInfo: Codable, Hashable {
         recent = Decode.value(c, .recent, [])
         activeCount = Decode.value(c, .activeCount, active.count)
         totalMbps = Decode.value(c, .totalMbps, active.compactMap(\.bitrateMbps).reduce(0, +))
+        users = Decode.value(c, .users, [])
     }
 }
 
@@ -495,19 +799,47 @@ struct QueueItem: Codable, Hashable, Identifiable {
     }
 }
 
+struct SabDownload: Codable, Hashable, Identifiable {
+    var title: String
+    var status: String
+    var size: String
+    var timeleft: String
+    var percentage: Double?
+    var id: String { "\(title)-\(status)" }
+
+    init(title: String, status: String = "", size: String = "", timeleft: String = "", percentage: Double? = nil) {
+        self.title = title
+        self.status = status
+        self.size = size
+        self.timeleft = timeleft
+        self.percentage = percentage
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        title = Decode.value(c, .title, "Download")
+        status = Decode.value(c, .status, "")
+        size = Decode.value(c, .size, "")
+        timeleft = Decode.value(c, .timeleft, "")
+        percentage = try? c.decodeIfPresent(Double.self, forKey: .percentage)
+    }
+}
+
 struct SabnzbdInfo: Codable, Hashable {
     var status: String
     var speed: String
     var queueCount: Int
     var remaining: String
     var paused: Bool
+    var downloads: [SabDownload]
 
-    init(status: String = "unconfigured", speed: String = "", queueCount: Int = 0, remaining: String = "", paused: Bool = false) {
+    init(status: String = "unconfigured", speed: String = "", queueCount: Int = 0, remaining: String = "", paused: Bool = false, downloads: [SabDownload] = []) {
         self.status = status
         self.speed = speed
         self.queueCount = queueCount
         self.remaining = remaining
         self.paused = paused
+        self.downloads = downloads
     }
 
     init(from decoder: Decoder) throws {
@@ -517,6 +849,7 @@ struct SabnzbdInfo: Codable, Hashable {
         queueCount = Decode.value(c, .queueCount, 0)
         remaining = Decode.value(c, .remaining, "")
         paused = Decode.value(c, .paused, false)
+        downloads = Decode.value(c, .downloads, [])
     }
 }
 
@@ -524,11 +857,15 @@ struct TdarrInfo: Codable, Hashable {
     var status: String
     var queue: Int
     var transcoding: Int
+    var workers: Int
+    var fps: Double?
 
-    init(status: String = "unconfigured", queue: Int = 0, transcoding: Int = 0) {
+    init(status: String = "unconfigured", queue: Int = 0, transcoding: Int = 0, workers: Int = 0, fps: Double? = nil) {
         self.status = status
         self.queue = queue
         self.transcoding = transcoding
+        self.workers = workers
+        self.fps = fps
     }
 
     init(from decoder: Decoder) throws {
@@ -536,6 +873,55 @@ struct TdarrInfo: Codable, Hashable {
         status = Decode.value(c, .status, "unconfigured")
         queue = Decode.value(c, .queue, 0)
         transcoding = Decode.value(c, .transcoding, 0)
+        workers = Decode.value(c, .workers, transcoding)
+        fps = try? c.decodeIfPresent(Double.self, forKey: .fps)
+    }
+}
+
+struct SeerrRequest: Codable, Hashable, Identifiable {
+    var idValue: String
+    var title: String
+    var mediaType: String
+    var requestedBy: String
+    var status: String
+    var requestedAt: String?
+    var id: String { idValue.isEmpty ? "\(title)-\(requestedBy)" : idValue }
+
+    enum CodingKeys: String, CodingKey {
+        case id, title, mediaType, requestedBy, status, requestedAt
+    }
+
+    init(idValue: String, title: String, mediaType: String, requestedBy: String, status: String, requestedAt: String? = nil) {
+        self.idValue = idValue
+        self.title = title
+        self.mediaType = mediaType
+        self.requestedBy = requestedBy
+        self.status = status
+        self.requestedAt = requestedAt
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        if let n = try? c.decodeIfPresent(Int.self, forKey: .id) {
+            idValue = String(n)
+        } else {
+            idValue = Decode.value(c, .id, "")
+        }
+        title = Decode.value(c, .title, "Untitled")
+        mediaType = Decode.value(c, .mediaType, "movie")
+        requestedBy = Decode.value(c, .requestedBy, "Unknown")
+        status = Decode.value(c, .status, "pending")
+        requestedAt = try? c.decodeIfPresent(String.self, forKey: .requestedAt)
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(idValue, forKey: .id)
+        try c.encode(title, forKey: .title)
+        try c.encode(mediaType, forKey: .mediaType)
+        try c.encode(requestedBy, forKey: .requestedBy)
+        try c.encode(status, forKey: .status)
+        try c.encodeIfPresent(requestedAt, forKey: .requestedAt)
     }
 }
 
@@ -545,13 +931,17 @@ struct SeerrInfo: Codable, Hashable {
     var processing: Int
     var available: Int
     var total: Int
+    var requests: [SeerrRequest]
+    var pendingRequests: [SeerrRequest]
 
-    init(pending: Int = 0, approved: Int = 0, processing: Int = 0, available: Int = 0, total: Int = 0) {
+    init(pending: Int = 0, approved: Int = 0, processing: Int = 0, available: Int = 0, total: Int = 0, requests: [SeerrRequest] = [], pendingRequests: [SeerrRequest] = []) {
         self.pending = pending
         self.approved = approved
         self.processing = processing
         self.available = available
         self.total = total
+        self.requests = requests
+        self.pendingRequests = pendingRequests
     }
 
     init(from decoder: Decoder) throws {
@@ -561,6 +951,8 @@ struct SeerrInfo: Codable, Hashable {
         processing = Decode.value(c, .processing, 0)
         available = Decode.value(c, .available, 0)
         total = Decode.value(c, .total, 0)
+        requests = Decode.value(c, .requests, [])
+        pendingRequests = Decode.value(c, .pendingRequests, requests.filter { $0.status == "pending" })
     }
 }
 
@@ -776,14 +1168,27 @@ struct ContainerItem: Codable, Hashable, Identifiable {
     var state: String
     var status: String
     var healthy: Bool
+    var health: String
+    var host: String
     var cpuPercent: Double?
+    var cpuPct: Double?
     var memBytes: Double?
+    var memUsedBytes: Double?
+    var memLimitBytes: Double?
     var memPercent: Double?
+    var memPct: Double?
+    var netRxBytes: Double?
+    var netTxBytes: Double?
+    var blockReadBytes: Double?
+    var blockWriteBytes: Double?
     var uptimeSeconds: Double?
+    var uptime: Double?
     var id: String { idValue.isEmpty ? name : idValue }
 
     enum CodingKeys: String, CodingKey {
-        case id, name, names, image, state, status, healthy, cpuPercent, memBytes, memPercent, uptimeSeconds
+        case id, name, names, image, state, status, healthy, health, host
+        case cpuPercent, cpuPct, memBytes, memUsedBytes, memLimitBytes, memPercent, memPct
+        case netRxBytes, netTxBytes, blockReadBytes, blockWriteBytes, uptimeSeconds, uptime
     }
 
     init(
@@ -794,10 +1199,21 @@ struct ContainerItem: Codable, Hashable, Identifiable {
         state: String = "unknown",
         status: String = "",
         healthy: Bool = false,
+        health: String = "",
+        host: String = "odin",
         cpuPercent: Double? = nil,
+        cpuPct: Double? = nil,
         memBytes: Double? = nil,
+        memUsedBytes: Double? = nil,
+        memLimitBytes: Double? = nil,
         memPercent: Double? = nil,
-        uptimeSeconds: Double? = nil
+        memPct: Double? = nil,
+        netRxBytes: Double? = nil,
+        netTxBytes: Double? = nil,
+        blockReadBytes: Double? = nil,
+        blockWriteBytes: Double? = nil,
+        uptimeSeconds: Double? = nil,
+        uptime: Double? = nil
     ) {
         self.idValue = idValue
         self.name = name
@@ -806,10 +1222,21 @@ struct ContainerItem: Codable, Hashable, Identifiable {
         self.state = state
         self.status = status
         self.healthy = healthy
+        self.health = health.isEmpty ? (healthy ? "healthy" : state) : health
+        self.host = host
         self.cpuPercent = cpuPercent
+        self.cpuPct = cpuPct ?? cpuPercent
         self.memBytes = memBytes
+        self.memUsedBytes = memUsedBytes ?? memBytes
+        self.memLimitBytes = memLimitBytes
         self.memPercent = memPercent
+        self.memPct = memPct ?? memPercent
+        self.netRxBytes = netRxBytes
+        self.netTxBytes = netTxBytes
+        self.blockReadBytes = blockReadBytes
+        self.blockWriteBytes = blockWriteBytes
         self.uptimeSeconds = uptimeSeconds
+        self.uptime = uptime ?? uptimeSeconds
     }
 
     init(from decoder: Decoder) throws {
@@ -821,10 +1248,21 @@ struct ContainerItem: Codable, Hashable, Identifiable {
         state = Decode.value(c, .state, "unknown")
         status = Decode.value(c, .status, "")
         healthy = Decode.value(c, .healthy, state == "running")
+        health = Decode.value(c, .health, healthy ? "healthy" : state)
+        host = Decode.value(c, .host, "odin")
         cpuPercent = try? c.decodeIfPresent(Double.self, forKey: .cpuPercent)
+        cpuPct = (try? c.decodeIfPresent(Double.self, forKey: .cpuPct)) ?? cpuPercent
         memBytes = try? c.decodeIfPresent(Double.self, forKey: .memBytes)
+        memUsedBytes = (try? c.decodeIfPresent(Double.self, forKey: .memUsedBytes)) ?? memBytes
+        memLimitBytes = try? c.decodeIfPresent(Double.self, forKey: .memLimitBytes)
         memPercent = try? c.decodeIfPresent(Double.self, forKey: .memPercent)
+        memPct = (try? c.decodeIfPresent(Double.self, forKey: .memPct)) ?? memPercent
+        netRxBytes = try? c.decodeIfPresent(Double.self, forKey: .netRxBytes)
+        netTxBytes = try? c.decodeIfPresent(Double.self, forKey: .netTxBytes)
+        blockReadBytes = try? c.decodeIfPresent(Double.self, forKey: .blockReadBytes)
+        blockWriteBytes = try? c.decodeIfPresent(Double.self, forKey: .blockWriteBytes)
         uptimeSeconds = try? c.decodeIfPresent(Double.self, forKey: .uptimeSeconds)
+        uptime = (try? c.decodeIfPresent(Double.self, forKey: .uptime)) ?? uptimeSeconds
     }
 
     func encode(to encoder: Encoder) throws {
@@ -836,10 +1274,21 @@ struct ContainerItem: Codable, Hashable, Identifiable {
         try c.encode(state, forKey: .state)
         try c.encode(status, forKey: .status)
         try c.encode(healthy, forKey: .healthy)
+        try c.encode(health, forKey: .health)
+        try c.encode(host, forKey: .host)
         try c.encodeIfPresent(cpuPercent, forKey: .cpuPercent)
+        try c.encodeIfPresent(cpuPct, forKey: .cpuPct)
         try c.encodeIfPresent(memBytes, forKey: .memBytes)
+        try c.encodeIfPresent(memUsedBytes, forKey: .memUsedBytes)
+        try c.encodeIfPresent(memLimitBytes, forKey: .memLimitBytes)
         try c.encodeIfPresent(memPercent, forKey: .memPercent)
+        try c.encodeIfPresent(memPct, forKey: .memPct)
+        try c.encodeIfPresent(netRxBytes, forKey: .netRxBytes)
+        try c.encodeIfPresent(netTxBytes, forKey: .netTxBytes)
+        try c.encodeIfPresent(blockReadBytes, forKey: .blockReadBytes)
+        try c.encodeIfPresent(blockWriteBytes, forKey: .blockWriteBytes)
         try c.encodeIfPresent(uptimeSeconds, forKey: .uptimeSeconds)
+        try c.encodeIfPresent(uptime, forKey: .uptime)
     }
 }
 
@@ -867,29 +1316,56 @@ struct ContainersInfo: Codable, Hashable {
 
 struct LanClient: Codable, Hashable, Identifiable {
     var hostname: String
+    var device: String
     var ip: String
     var mac: String
+    var group: String
+    var band: String
     var rxBytes: Double
     var txBytes: Double
+    var rxBps: Double?
+    var txBps: Double?
     var bytes: Double
     var id: String { mac.isEmpty ? "\(hostname)-\(ip)" : mac }
 
-    init(hostname: String, ip: String, mac: String = "", rxBytes: Double = 0, txBytes: Double = 0, bytes: Double = 0) {
+    init(
+        hostname: String,
+        ip: String,
+        mac: String = "",
+        device: String = "",
+        group: String = "",
+        band: String = "",
+        rxBytes: Double = 0,
+        txBytes: Double = 0,
+        rxBps: Double? = nil,
+        txBps: Double? = nil,
+        bytes: Double = 0
+    ) {
         self.hostname = hostname
+        self.device = device.isEmpty ? hostname : device
         self.ip = ip
         self.mac = mac
+        self.group = group
+        self.band = band
         self.rxBytes = rxBytes
         self.txBytes = txBytes
+        self.rxBps = rxBps
+        self.txBps = txBps
         self.bytes = bytes == 0 ? rxBytes + txBytes : bytes
     }
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
-        hostname = Decode.value(c, .hostname, "client")
+        hostname = Decode.value(c, .hostname, Decode.value(c, .device, "client"))
+        device = Decode.value(c, .device, hostname)
         ip = Decode.value(c, .ip, "")
         mac = Decode.value(c, .mac, "")
+        group = Decode.value(c, .group, "")
+        band = Decode.value(c, .band, "")
         rxBytes = Decode.value(c, .rxBytes, 0)
         txBytes = Decode.value(c, .txBytes, 0)
+        rxBps = try? c.decodeIfPresent(Double.self, forKey: .rxBps)
+        txBps = try? c.decodeIfPresent(Double.self, forKey: .txBps)
         bytes = Decode.value(c, .bytes, rxBytes + txBytes)
     }
 }

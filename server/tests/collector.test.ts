@@ -51,6 +51,10 @@ describe("collector and api shaping", () => {
         const q = parsed.searchParams.get("q") || "";
         seenSql.push(q);
         expect(q).toMatch(/WHERE time > now\(\) - interval '/);
+        if (q.includes("FROM docker_container_cpu")) return jsonResponse([]);
+        if (q.includes("FROM docker_container_mem")) return jsonResponse([]);
+        if (q.includes("FROM docker_container_net")) return jsonResponse([]);
+        if (q.includes("FROM docker_container_blkio")) return jsonResponse([]);
         if (q.includes("FROM cpu")) {
           return jsonResponse([
             { time: "2026-12-27T11:00:00Z", host: "odin", cpu: "cpu-total", usage_idle: 80 },
@@ -62,9 +66,12 @@ describe("collector and api shaping", () => {
         if (q.includes("FROM system")) {
           return jsonResponse([{ time: "2026-12-27T11:00:00Z", host: "odin", load1: 0.4, uptime: 1000 }]);
         }
+        if (q.includes("FROM diskio")) return jsonResponse([]);
         if (q.includes("FROM disk")) {
           return jsonResponse([{ time: "2026-12-27T11:00:00Z", host: "odin", path: "/", used_percent: 55 }]);
         }
+        if (q.includes("FROM netstat")) return jsonResponse([]);
+        if (q.includes("FROM sensors")) return jsonResponse([]);
         if (q.includes("FROM net")) {
           return jsonResponse([{ time: "2026-12-27T11:00:00Z", host: "odin", interface: "eth0", bytes_recv: 10, bytes_sent: 20 }]);
         }
@@ -110,10 +117,10 @@ describe("collector and api shaping", () => {
       if (url.includes("tautulli")) {
         return jsonResponse({ response: { data: { stream_count: 1 } } });
       }
-      if (url.includes("sleipnir") && url.includes("/results/latest")) {
+      if (url.includes("/api/v1/results/latest")) {
         return jsonResponse({ data: { id: 9, download: 125000000, upload: 25000000, ping: 8.2, status: "completed", created_at: "2026-12-27 11:00:00" } });
       }
-      if (url.includes("sleipnir") && url.includes("/results")) {
+      if (url.includes("/api/v1/results")) {
         return jsonResponse({
           data: [
             { id: 9, download: 125000000, upload: 25000000, ping: 8.2, status: "completed", created_at: "2026-12-27 11:00:00" },
@@ -191,6 +198,273 @@ describe("collector and api shaping", () => {
     expect(dash.lanClients[0]?.hostname).toBe("appletv");
     expect(dash.streams.active[0]?.title).toBe("Arrival");
     expect(dash.streams.active[0]?.lat).toBe(51.5);
+  });
+
+  it("shapes expanded host, container, lan, adguard, and media collector fields", async () => {
+    updateSource("influxdb", { fields: { token: "influx-token" } });
+    updateSource("seerr", { fields: { apiKey: "seerr-key" } });
+    updateSource("tautulli", { fields: { apiKey: "tautulli-key" } });
+    updateSource("adguard", { fields: { username: "admin", password: "adguard-pass" } });
+    updateSource("sleipnir", { fields: { apiKey: "sleipnir-key" } });
+    updateSource("tdarr", { fields: { apiKey: "tdarr-key" } });
+
+    setFetch(async (input) => {
+      const url = String(input);
+      if (url.includes("/api/v3/query_sql")) {
+        const q = new URL(url).searchParams.get("q") || "";
+        expect(q).toMatch(/WHERE time > now\(\) - interval '/);
+        if (q.includes("FROM docker_container_cpu")) {
+          return jsonResponse([{ time: "2026-12-27T11:00:00Z", host: "odin", container_name: "plex", usage_percent: 11.5 }]);
+        }
+        if (q.includes("FROM docker_container_mem")) {
+          return jsonResponse([{ time: "2026-12-27T11:00:00Z", host: "odin", container_name: "plex", usage: 2000, limit: 8000, usage_percent: 25 }]);
+        }
+        if (q.includes("FROM docker_container_net")) {
+          return jsonResponse([{ time: "2026-12-27T11:00:00Z", host: "odin", container_name: "plex", rx_bytes: 9000, tx_bytes: 3000 }]);
+        }
+        if (q.includes("FROM docker_container_blkio")) {
+          return jsonResponse([{
+            time: "2026-12-27T11:00:00Z",
+            host: "odin",
+            container_name: "plex",
+            io_service_bytes_recursive_read: 4000,
+            io_service_bytes_recursive_write: 1500,
+          }]);
+        }
+        if (q.includes("FROM cpu")) {
+          return jsonResponse([
+            { time: "2026-12-27T11:00:00Z", host: "odin", cpu: "cpu-total", usage_idle: 70, usage_system: 8, usage_user: 18, usage_iowait: 3, usage_steal: 1 },
+            { time: "2026-12-27T11:00:00Z", host: "odin", cpu: "cpu0", usage_idle: 60, usage_system: 10, usage_user: 25, usage_iowait: 5 },
+            { time: "2026-12-27T11:00:00Z", host: "odin", cpu: "cpu1", usage_idle: 80, usage_system: 6, usage_user: 12, usage_iowait: 2 },
+            { time: "2026-12-27T11:00:00Z", host: "heimdall", cpu: "cpu-total", usage_idle: 90, usage_system: 4, usage_user: 5, usage_iowait: 1, usage_steal: 0 },
+          ]);
+        }
+        if (q.includes("FROM mem")) {
+          return jsonResponse([
+            { time: "2026-12-27T11:00:00Z", host: "odin", used_percent: 41.2, used: 412, total: 1000, free: 400, cached: 188, available: 588 },
+          ]);
+        }
+        if (q.includes("FROM system")) {
+          return jsonResponse([{ time: "2026-12-27T11:00:00Z", host: "odin", load1: 0.4, load5: 0.5, load15: 0.6, uptime: 1000, n_cpus: 2 }]);
+        }
+        if (q.includes("FROM diskio")) {
+          return jsonResponse([
+            { time: "2026-12-27T11:00:10Z", host: "odin", name: "sda", read_bytes: 2000, write_bytes: 1000 },
+            { time: "2026-12-27T11:00:00Z", host: "odin", name: "sda", read_bytes: 1000, write_bytes: 400 },
+          ]);
+        }
+        if (q.includes("FROM netstat")) {
+          return jsonResponse([{ time: "2026-12-27T11:00:00Z", host: "odin", tcp_retrans_segs: 5, tcp_out_segs: 1000, tcp_active_opens: 12, tcp_passive_opens: 8, tcp_attempt_fails: 1 }]);
+        }
+        if (q.includes("FROM sensors")) {
+          return jsonResponse([{ time: "2026-12-27T11:00:00Z", host: "odin", temp_input: 47.5 }]);
+        }
+        if (q.includes("FROM net")) {
+          return jsonResponse([
+            { time: "2026-12-27T11:00:10Z", host: "odin", interface: "eth0", bytes_recv: 2500, bytes_sent: 1500 },
+            { time: "2026-12-27T11:00:00Z", host: "odin", interface: "eth0", bytes_recv: 1500, bytes_sent: 900 },
+          ]);
+        }
+        if (q.includes("FROM lan_clients")) {
+          return jsonResponse([
+            { time: "2026-12-27T11:00:10Z", hostname: "appletv", device: "appletv", mac: "aa:bb", ip: "10.0.0.20", group: "lan", band: "5ghz", bytes_recv: 250, bytes_sent: 80 },
+            { time: "2026-12-27T11:00:00Z", hostname: "appletv", device: "appletv", mac: "aa:bb", ip: "10.0.0.20", group: "lan", band: "5ghz", bytes_recv: 150, bytes_sent: 40 },
+          ]);
+        }
+        if (q.includes("FROM mdstat") || q.includes("FROM smart") || q.includes("FROM disk") || q.includes("FROM router_wan") || q.includes("FROM gluetun") || q.includes("FROM adguard_raw") || q.includes("FROM xyops_raw")) {
+          return jsonResponse([]);
+        }
+        return jsonResponse([]);
+      }
+      if (url.includes("docker-socket-proxy") && url.includes("/stats")) {
+        return jsonResponse({
+          cpu_stats: { cpu_usage: { total_usage: 200 }, system_cpu_usage: 2000, online_cpus: 2 },
+          precpu_stats: { cpu_usage: { total_usage: 100 }, system_cpu_usage: 1000 },
+          memory_stats: { usage: 2000, limit: 8000, stats: { cache: 0 } },
+        });
+      }
+      if (url.includes("docker-socket-proxy")) {
+        return jsonResponse([{ Id: "abc", Names: ["/plex"], Image: "plex", State: "running", Status: "Up 2 hours (healthy)", Created: 1700000000 }]);
+      }
+      if (url.includes("/control/stats")) {
+        return jsonResponse({
+          num_dns_queries: 1000,
+          num_blocked_filtering: 200,
+          avg_processing_time: 0.012,
+          dns_queries: [10, 20, 30],
+          blocked_filtering: [1, 2, 3],
+          top_blocked_domains: [{ "ads.example": 40 }],
+          top_queried_domains: [{ "plex.tv": 12 }],
+        });
+      }
+      if (url.includes("/api/v1/results/latest")) {
+        return jsonResponse({
+          data: {
+            id: 9,
+            download_bits: 934000000,
+            upload_bits: 112000000,
+            ping: 8.2,
+            udp_rtt_ms: 7.4,
+            udp_jitter_ms: 1.1,
+            udp_loss_pct: 0.2,
+            status: "completed",
+            created_at: "2026-12-27 11:00:00",
+            data: { server: "Cloudflare" },
+          },
+        });
+      }
+      if (url.includes("/api/v1/results")) {
+        return jsonResponse({
+          data: [
+            {
+              id: 9,
+              download_bits: 934000000,
+              upload_bits: 112000000,
+              ping: 8.2,
+              udp_rtt_ms: 7.4,
+              udp_jitter_ms: 1.1,
+              udp_loss_pct: 0.2,
+              status: "completed",
+              created_at: "2026-12-27 11:00:00",
+              data: { server: "Cloudflare" },
+            },
+          ],
+        });
+      }
+      if (url.includes("/api/v1/request/count")) {
+        return jsonResponse({ pending: 1, approved: 2, processing: 0, available: 4, total: 7 });
+      }
+      if (url.includes("/api/v1/request")) {
+        return jsonResponse({
+          results: [
+            {
+              id: 3,
+              type: "movie",
+              status: 1,
+              createdAt: "2026-12-27T10:00:00Z",
+              media: { title: "Heat 2", mediaType: "movie" },
+              requestedBy: { displayName: "David" },
+            },
+          ],
+        });
+      }
+      if (url.includes("cmd=get_users")) {
+        return jsonResponse({ response: { data: [{ friendly_name: "David", plays: 42, duration: 9000 }] } });
+      }
+      if (url.includes("cmd=get_home_stats")) {
+        return jsonResponse({ response: { data: { top_users: [{ user: "David", total_plays: 42 }] } } });
+      }
+      if (url.includes("cmd=get_activity")) {
+        return jsonResponse({ response: { data: { stream_count: 0, sessions: [] } } });
+      }
+      if (url.includes("/api/v2/get-nodes")) {
+        return jsonResponse([{ workers: [{ fps: 48 }, { fps: 36 }] }]);
+      }
+      if (url.includes("/api/v2/status")) {
+        return jsonResponse({ queue: 4, transcodes: 2 });
+      }
+      return jsonResponse({ error: "down" }, 503);
+    });
+
+    const snap = await collectSnapshot();
+    const dash = snap.dashboard as {
+      hosts: Array<{
+        host: string;
+        cpuPercent: number;
+        tempC: number;
+        coreCount: number;
+        cpu: { sysPct: number; cores: Array<{ id: string; totalPct: number }> };
+        mem: { freeBytes: number; cachedBytes: number; usedPct: number };
+        network: { rxBps: number; retransPct: number; tcpActive: number };
+        diskIo: { readBps: number; writeTotalBytes: number };
+      }>;
+      containers: { items: Array<{ name: string; cpuPct: number; memUsedBytes: number; netRxBytes: number; blockWriteBytes: number; health: string }> };
+      lanClients: Array<{ hostname: string; group: string; band: string; rxBps: number }>;
+      adguard: { blockRatePct: number; hourlyQueries: number[]; topQueriedDomains: Array<{ name: string }> };
+      speedtest: { downloadMbps: number; jitterMs: number; lossPct: number; server: string };
+      streams: { users: Array<{ name: string; plays: number }> };
+      media: { seerr: { requests: Array<{ title: string; requestedBy: string }> }; tdarr: { fps: number; workers: number } };
+    };
+
+    const odin = dash.hosts.find((host) => host.host === "odin");
+    expect(odin?.cpuPercent).toBe(30);
+    expect(odin?.cpu.sysPct).toBe(8);
+    expect(odin?.cpu.cores).toHaveLength(2);
+    expect(odin?.cpu.cores[0]?.totalPct).toBe(40);
+    expect(odin?.coreCount).toBe(2);
+    expect(odin?.tempC).toBe(47.5);
+    expect(odin?.mem.freeBytes).toBe(400);
+    expect(odin?.mem.cachedBytes).toBe(188);
+    expect(odin?.network.rxBps).toBe(100);
+    expect(odin?.network.retransPct).toBe(0.5);
+    expect(odin?.network.tcpActive).toBe(12);
+    expect(odin?.diskIo.readBps).toBe(100);
+    expect(odin?.diskIo.writeTotalBytes).toBe(1000);
+    expect(dash.containers.items[0]?.name).toBe("plex");
+    expect(dash.containers.items[0]?.cpuPct).toBe(11.5);
+    expect(dash.containers.items[0]?.memUsedBytes).toBe(2000);
+    expect(dash.containers.items[0]?.netRxBytes).toBe(9000);
+    expect(dash.containers.items[0]?.blockWriteBytes).toBe(1500);
+    expect(dash.lanClients[0]?.hostname).toBe("appletv");
+    expect(dash.lanClients[0]?.group).toBe("lan");
+    expect(dash.lanClients[0]?.band).toBe("5ghz");
+    expect(dash.lanClients[0]?.rxBps).toBe(10);
+    expect(dash.adguard.blockRatePct).toBe(20);
+    expect(dash.adguard.hourlyQueries).toEqual([10, 20, 30]);
+    expect(dash.adguard.topQueriedDomains[0]?.name).toBe("plex.tv");
+    expect(dash.speedtest.downloadMbps).toBe(934);
+    expect(dash.speedtest.jitterMs).toBe(1.1);
+    expect(dash.speedtest.lossPct).toBe(0.2);
+    expect(dash.speedtest.server).toBe("Cloudflare");
+    expect(dash.streams.users[0]?.name).toBe("David");
+    expect(dash.media.seerr.requests[0]?.title).toBe("Heat 2");
+    expect(dash.media.seerr.requests[0]?.requestedBy).toBe("David");
+    expect(dash.media.tdarr.fps).toBe(42);
+    expect(dash.media.tdarr.workers).toBe(2);
+  });
+
+  it("falls back to Sleipnir no-auth chart and latest endpoints when no token is configured", async () => {
+    const seen: string[] = [];
+    setFetch(async (input) => {
+      const url = String(input);
+      seen.push(url);
+      if (url.includes("/api/speedtest/latest")) {
+        return jsonResponse({
+          data: {
+            id: 5448,
+            download: 890.78,
+            upload: 98.85,
+            ping: 39.39,
+            created_at: "2026-12-27T12:33:28.000000+00:00",
+            server_name: "Cloudflare",
+          },
+        });
+      }
+      if (url.includes("/chart.json")) {
+        return jsonResponse({
+          points: [
+            { t: "2026-12-27 12:18:00", ts: 1798373880, down: 871.4, up: 98.5, ping: 42.8, udp: 8.8, failed: false },
+            { t: "2026-12-27 12:33:28", ts: 1798374808, down: 890.78, up: 98.85, ping: 39.39, udp: 8.78, failed: false },
+          ],
+        });
+      }
+      return jsonResponse({ error: "down" }, 503);
+    });
+
+    const snap = await collectSnapshot();
+    expect(seen.some((url) => url.includes("/api/speedtest/latest"))).toBe(true);
+    expect(seen.some((url) => url.includes("/chart.json?range=24h"))).toBe(true);
+    expect(seen.some((url) => url.includes("/api/v1/results"))).toBe(false);
+    const dash = snap.dashboard as {
+      speedtest: { downloadMbps: number; uploadMbps: number; pingMs: number; history: Array<{ downloadMbps: number; pingMs: number }>; server: string };
+    };
+    expect(dash.speedtest.downloadMbps).toBe(890.8);
+    expect(dash.speedtest.uploadMbps).toBe(98.9);
+    expect(dash.speedtest.pingMs).toBe(39.39);
+    expect(dash.speedtest.history).toHaveLength(2);
+    expect(dash.speedtest.history[0]?.downloadMbps).toBe(871.4);
+    expect(dash.speedtest.history[1]?.pingMs).toBe(8.78);
+    expect(snap.sources.sleipnir?.status).toBe("ok");
   });
 
   it("returns shaped /api/v1 payloads without failing the whole response", async () => {

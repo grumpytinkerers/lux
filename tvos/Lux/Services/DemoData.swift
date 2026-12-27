@@ -2,8 +2,8 @@ import Foundation
 
 enum DemoData {
     static func dashboard() -> DashboardPayload {
-        let spark: [HistoryPoint] = (0..<18).map { i in
-            HistoryPoint(time: "2026-12-27T\(String(format: "%02d", 6 + i / 2)):\(i % 2 == 0 ? "00" : "30"):00Z", value: 820 + Double((i * 17) % 140))
+        let spark: [HistoryPoint] = (0..<24).map { i in
+            HistoryPoint(time: String(format: "2026-12-27T%02d:00:00Z", i), value: 820 + Double((i * 17) % 140))
         }
         let history: [SpeedSample] = spark.enumerated().map { index, point in
             SpeedSample(
@@ -12,6 +12,8 @@ enum DemoData {
                 downloadMbps: point.value,
                 uploadMbps: 108 + Double(index % 9),
                 pingMs: 7.4 + Double(index % 4) * 0.3,
+                jitterMs: 0.8 + Double(index % 3) * 0.2,
+                lossPct: Double(index % 5) * 0.1,
                 status: "completed",
                 server: "Cloudflare"
             )
@@ -19,22 +21,101 @@ enum DemoData {
         let rx: [HistoryPoint] = (0..<16).map { HistoryPoint(time: "rx-\($0)", value: 40 + Double(($0 * 11) % 55)) }
         let tx: [HistoryPoint] = (0..<16).map { HistoryPoint(time: "tx-\($0)", value: 8 + Double(($0 * 5) % 18)) }
 
+        func cores(_ count: Int, base: Double) -> [HostCore] {
+            (0..<count).map { i in
+                let total = min(96, max(4, base + Double((i * 11) % 28) - 8))
+                return HostCore(
+                    id: "cpu\(i)",
+                    sysPct: total * 0.28,
+                    userPct: total * 0.62,
+                    iowaitPct: total * 0.10,
+                    totalPct: total
+                )
+            }
+        }
+
+        func host(
+            name: String,
+            cpu: Double,
+            mem: Double,
+            uptime: Double,
+            load: Double,
+            temp: Double,
+            coreCount: Int,
+            rxBps: Double,
+            txBps: Double,
+            readBps: Double,
+            writeBps: Double
+        ) -> HostInfo {
+            let coreRows = cores(coreCount, base: cpu)
+            return HostInfo(
+                host: name,
+                online: true,
+                cpu: HostCpu(
+                    usagePercent: cpu,
+                    sysPct: cpu * 0.3,
+                    userPct: cpu * 0.58,
+                    iowaitPct: cpu * 0.08,
+                    stealPct: 0.4,
+                    idlePct: 100 - cpu,
+                    cores: coreRows,
+                    coreCount: Double(coreCount),
+                    uptimeSeconds: uptime,
+                    load1: load,
+                    load5: load * 0.82,
+                    load15: load * 0.7,
+                    tempC: temp
+                ),
+                mem: HostMem(
+                    usedPercent: mem,
+                    used: mem * 340_000_000,
+                    total: 34_359_738_368,
+                    available: (100 - mem) * 340_000_000,
+                    freeBytes: 8_200_000_000,
+                    usedBytes: mem / 100 * 34_359_738_368,
+                    cachedBytes: 6_400_000_000,
+                    totalBytes: 34_359_738_368,
+                    usedPct: mem
+                ),
+                system: HostSystem(load1: load, load5: load * 0.82, load15: load * 0.7, uptime: uptime, nCpus: Double(coreCount), time: nil),
+                network: HostNetwork(
+                    interfaceName: "eth0",
+                    rxBps: rxBps,
+                    txBps: txBps,
+                    rxTotalBytes: 9_812_334_221,
+                    txTotalBytes: 2_441_002_110,
+                    retransPct: 0.18,
+                    tcpActive: 42,
+                    tcpPassive: 18,
+                    tcpFails: 1
+                ),
+                diskIo: HostDiskIo(readBps: readBps, writeBps: writeBps, readTotalBytes: 812_000_000_000, writeTotalBytes: 244_000_000_000),
+                cpuPercent: cpu,
+                memPercent: mem,
+                uptimeSeconds: uptime,
+                load1: load,
+                load5: load * 0.82,
+                load15: load * 0.7,
+                tempC: temp,
+                coreCount: Double(coreCount)
+            )
+        }
+
         let hosts = [
-            HostInfo(host: "odin", online: true, cpuPercent: 22, memPercent: 48, uptimeSeconds: 1_845_200, load1: 1.4),
-            HostInfo(host: "heimdall", online: true, cpuPercent: 11, memPercent: 36, uptimeSeconds: 2_402_110, load1: 0.6),
-            HostInfo(host: "loki", online: true, cpuPercent: 34, memPercent: 61, uptimeSeconds: 954_440, load1: 2.1),
-            HostInfo(host: "thor", online: true, cpuPercent: 18, memPercent: 42, uptimeSeconds: 1_220_090, load1: 0.9),
-            HostInfo(host: "valhal", online: true, cpuPercent: 27, memPercent: 55, uptimeSeconds: 3_602_400, load1: 1.8),
+            host(name: "odin", cpu: 22, mem: 48, uptime: 1_845_200, load: 1.4, temp: 47, coreCount: 8, rxBps: 18_400_000, txBps: 6_200_000, readBps: 42_000_000, writeBps: 11_000_000),
+            host(name: "heimdall", cpu: 11, mem: 36, uptime: 2_402_110, load: 0.6, temp: 41, coreCount: 4, rxBps: 4_200_000, txBps: 1_800_000, readBps: 8_000_000, writeBps: 2_400_000),
+            host(name: "loki", cpu: 34, mem: 61, uptime: 954_440, load: 2.1, temp: 52, coreCount: 16, rxBps: 22_000_000, txBps: 9_400_000, readBps: 64_000_000, writeBps: 18_000_000),
+            host(name: "valhal", cpu: 27, mem: 55, uptime: 3_602_400, load: 1.8, temp: 39, coreCount: 8, rxBps: 86_000_000, txBps: 14_000_000, readBps: 120_000_000, writeBps: 36_000_000),
         ]
 
         let streamsActive = [
-            StreamItem(id: "s1", user: "David", title: "Dune: Part Two", client: "Apple TV", playback: "playing", bitrateMbps: 24.5, progressPercent: 42, lat: 51.5074, lon: -0.1278, city: "London", country: "GB"),
-            StreamItem(id: "s2", user: "Freya", title: "The Bear - S3E4", client: "iPhone", playback: "playing", bitrateMbps: 8.2, progressPercent: 67, lat: 53.4808, lon: -2.2426, city: "Manchester", country: "GB"),
-            StreamItem(id: "s3", user: "Kids", title: "Bluey", client: "iPad", playback: "paused", bitrateMbps: 4.1, progressPercent: 18, lat: 51.4545, lon: -2.5879, city: "Bristol", country: "GB"),
+            StreamItem(id: "s1", user: "David", title: "Dune: Part Two", client: "Apple TV", playback: "playing", bitrateMbps: 24.5, progressPercent: 42, lat: 51.5074, lon: -0.1278, lng: -0.1278, status: "playing", city: "London", country: "GB"),
+            StreamItem(id: "s2", user: "Freya", title: "The Bear - S3E4", client: "iPhone", playback: "playing", bitrateMbps: 8.2, progressPercent: 67, lat: 53.4808, lon: -2.2426, lng: -2.2426, status: "playing", city: "Manchester", country: "GB"),
+            StreamItem(id: "s3", user: "Kids", title: "Bluey", client: "iPad", playback: "paused", bitrateMbps: 4.1, progressPercent: 18, lat: 51.4545, lon: -2.5879, lng: -2.5879, status: "paused", city: "Bristol", country: "GB"),
         ]
         let streamsRecent = [
-            StreamItem(id: "r1", user: "Odin", title: "Arrival", client: "Shield", playback: "stopped", bitrateMbps: 18.0, progressPercent: 100, lat: 55.9533, lon: -3.1883, city: "Edinburgh", country: "GB", recent: true),
-            StreamItem(id: "r2", user: "Sif", title: "Andor - S2E3", client: "Chrome", playback: "stopped", bitrateMbps: 12.4, progressPercent: 91, lat: 52.4862, lon: -1.8904, city: "Birmingham", country: "GB", recent: true),
+            StreamItem(id: "r1", user: "Odin", title: "Arrival", client: "Shield", playback: "stopped", bitrateMbps: 18.0, progressPercent: 100, lat: 55.9533, lon: -3.1883, lng: -3.1883, status: "stopped", city: "Edinburgh", country: "GB", recent: true),
+            StreamItem(id: "r2", user: "Sif", title: "Andor - S2E3", client: "Chrome", playback: "stopped", bitrateMbps: 12.4, progressPercent: 91, lat: 52.4862, lon: -1.8904, lng: -1.8904, status: "stopped", city: "Birmingham", country: "GB", recent: true),
         ]
 
         let containers: [ContainerItem] = [
@@ -44,19 +125,19 @@ enum DemoData {
             ("sabnzbd", 22.0, 9.1, 432000),
             ("tdarr", 41.5, 14.2, 432000),
             ("seerr", 0.8, 3.2, 864000),
-            ("adguard", 1.1, 2.4, 1209600),
+            ("adguard", 1.1, 2.4, 1_209_600),
             ("gluetun", 0.6, 1.8, 604800),
             ("tracearr", 3.4, 7.7, 259200),
             ("tautulli", 1.5, 4.0, 864000),
             ("immich", 9.8, 22.5, 432000),
             ("maintainerr", 0.4, 2.1, 864000),
-            ("grafana", 1.2, 5.5, 1209600),
-            ("influxdb", 6.6, 16.8, 1209600),
+            ("grafana", 1.2, 5.5, 1_209_600),
+            ("influxdb", 6.6, 16.8, 1_209_600),
             ("xyops", 2.7, 8.3, 604800),
             ("sleipnir", 0.3, 1.4, 259200),
             ("glance", 0.5, 2.0, 864000),
-            ("homeassistant", 4.4, 11.0, 1209600),
-            ("nginx", 0.7, 1.6, 1209600),
+            ("homeassistant", 4.4, 11.0, 1_209_600),
+            ("nginx", 0.7, 1.6, 1_209_600),
             ("watchtower", 0.2, 0.9, 864000),
         ].enumerated().map { index, row in
             ContainerItem(
@@ -67,27 +148,44 @@ enum DemoData {
                 state: index == 18 ? "exited" : "running",
                 status: index == 18 ? "Exited (0) 3 hours ago" : "Up \(index + 2) days",
                 healthy: index != 18,
+                health: index != 18 ? "healthy" : "exited",
+                host: "odin",
                 cpuPercent: row.1,
-                memBytes: row.2 * 1_000_000_00,
+                cpuPct: row.1,
+                memBytes: row.2 * 80_000_000,
+                memUsedBytes: row.2 * 80_000_000,
+                memLimitBytes: 8_589_934_592,
                 memPercent: row.2,
-                uptimeSeconds: row.3
+                memPct: row.2,
+                netRxBytes: 120_000_000 + Double(index) * 8_000_000,
+                netTxBytes: 40_000_000 + Double(index) * 3_000_000,
+                blockReadBytes: 90_000_000 + Double(index) * 4_000_000,
+                blockWriteBytes: 22_000_000 + Double(index) * 1_500_000,
+                uptimeSeconds: row.3,
+                uptime: row.3
             )
         }
+
+        let hourlyQueries = (0..<24).map { Double(4200 + (($0 * 173) % 1800)) }
+        let hourlyBlocked = hourlyQueries.enumerated().map { index, value in value * (0.18 + Double(index % 4) * 0.02) }
 
         return DashboardPayload(
             generatedAt: ISO8601DateFormatter().string(from: Date()),
             cacheTtlSeconds: 30,
             sources: [:],
             hosts: hosts,
-            wan: WanInfo(ip: "203.0.113.44", publicIp: "203.0.113.44", rxBytes: 9_812_334_221, txBytes: 2_441_002_110, rxHistory: rx, txHistory: tx),
+            wan: WanInfo(ip: "203.0.113.44", publicIp: "203.0.113.44", rxBytes: 9_812_334_221, txBytes: 2_441_002_110, rxBps: 86_000_000, txBps: 14_000_000, rxHistory: rx, txHistory: tx),
             vpn: VpnInfo(ip: "198.51.100.27", state: "running", healthy: true),
-            speedtest: SpeedtestInfo(downloadMbps: 934.2, uploadMbps: 112.6, pingMs: 7.8, jitterMs: 1.1, status: "completed", testedAt: "2026-12-27T11:00:00", server: "Cloudflare", history: history, sparkline: spark),
+            speedtest: SpeedtestInfo(downloadMbps: 934.2, uploadMbps: 112.6, pingMs: 7.8, jitterMs: 1.1, lossPct: 0.1, status: "completed", testedAt: "2026-12-27T11:00:00", server: "Cloudflare", history: history, sparkline: spark),
             adguard: AdGuardInfo(
                 queries: 184220,
                 blocked: 41208,
                 allowed: 143012,
                 blockPercent: 22.4,
+                blockRatePct: 22.4,
                 avgProcessingMs: 12.4,
+                hourlyQueries: hourlyQueries,
+                hourlyBlocked: hourlyBlocked,
                 topBlocked: [
                     NamedCount(name: "adservice.google.com", count: 4201),
                     NamedCount(name: "telemetry.examplecdn.net", count: 3188),
@@ -98,14 +196,51 @@ enum DemoData {
                 topQueried: [
                     NamedCount(name: "plex.tv", count: 8801),
                     NamedCount(name: "icloud.com", count: 6402),
+                    NamedCount(name: "apple.com", count: 4108),
                 ],
                 topBlockedDomain: "adservice.google.com"
             ),
-            streams: StreamsInfo(activeCount: 3, totalMbps: 36.8, active: streamsActive, recent: streamsRecent),
+            streams: StreamsInfo(
+                activeCount: 3,
+                totalMbps: 36.8,
+                active: streamsActive,
+                recent: streamsRecent,
+                users: [
+                    PlexUserStat(name: "David", plays: 182, duration: 420000),
+                    PlexUserStat(name: "Freya", plays: 96, duration: 210000),
+                    PlexUserStat(name: "Kids", plays: 74, duration: 98000),
+                    PlexUserStat(name: "Sif", plays: 41, duration: 76000),
+                ]
+            ),
             media: MediaPipeline(
-                sabnzbd: SabnzbdInfo(status: "Downloading", speed: "48.2 MB/s", queueCount: 6, remaining: "18.4 GB", paused: false),
-                tdarr: TdarrInfo(status: "ok", queue: 14, transcoding: 2),
-                seerr: SeerrInfo(pending: 3, approved: 5, processing: 1, available: 42, total: 51),
+                sabnzbd: SabnzbdInfo(
+                    status: "Downloading",
+                    speed: "48.2 MB/s",
+                    queueCount: 6,
+                    remaining: "18.4 GB",
+                    paused: false,
+                    downloads: [
+                        SabDownload(title: "Andor.S2E8", status: "Downloading", size: "4.2 GB", timeleft: "0:08:12", percentage: 62),
+                        SabDownload(title: "Heat.2", status: "Queued", size: "18.1 GB", timeleft: "0:42:00", percentage: 0),
+                    ]
+                ),
+                tdarr: TdarrInfo(status: "ok", queue: 14, transcoding: 2, workers: 2, fps: 42),
+                seerr: SeerrInfo(
+                    pending: 3,
+                    approved: 5,
+                    processing: 1,
+                    available: 42,
+                    total: 51,
+                    requests: [
+                        SeerrRequest(idValue: "1", title: "Heat 2", mediaType: "movie", requestedBy: "David", status: "pending", requestedAt: "2026-12-27T10:00:00Z"),
+                        SeerrRequest(idValue: "2", title: "Severance S2E5", mediaType: "tv", requestedBy: "Freya", status: "pending", requestedAt: "2026-12-27T09:12:00Z"),
+                        SeerrRequest(idValue: "3", title: "Andor S2E8", mediaType: "tv", requestedBy: "David", status: "approved", requestedAt: "2026-12-26T21:04:00Z"),
+                    ],
+                    pendingRequests: [
+                        SeerrRequest(idValue: "1", title: "Heat 2", mediaType: "movie", requestedBy: "David", status: "pending", requestedAt: "2026-12-27T10:00:00Z"),
+                        SeerrRequest(idValue: "2", title: "Severance S2E5", mediaType: "tv", requestedBy: "Freya", status: "pending", requestedAt: "2026-12-27T09:12:00Z"),
+                    ]
+                ),
                 sonarr: ArrInfo(queueCount: 2, items: [QueueItem(title: "Andor S2E8", status: "downloading"), QueueItem(title: "Severance S2E5", status: "queued")]),
                 radarr: ArrInfo(queueCount: 1, items: [QueueItem(title: "Heat 2", status: "downloading")])
             ),
@@ -140,13 +275,13 @@ enum DemoData {
             ),
             containers: ContainersInfo(total: containers.count, running: containers.filter { $0.state == "running" }.count, healthy: containers.filter(\.healthy).count, items: containers),
             lanClients: [
-                LanClient(hostname: "appletv-lounge", ip: "10.0.0.21", mac: "aa:bb:cc:00:00:21", rxBytes: 820_000_000, txBytes: 40_000_000),
-                LanClient(hostname: "odin-desk", ip: "10.0.0.12", mac: "aa:bb:cc:00:00:12", rxBytes: 410_000_000, txBytes: 95_000_000),
-                LanClient(hostname: "iphone-david", ip: "10.0.0.44", mac: "aa:bb:cc:00:00:44", rxBytes: 188_000_000, txBytes: 22_000_000),
-                LanClient(hostname: "living-room-tv", ip: "10.0.0.30", mac: "aa:bb:cc:00:00:30", rxBytes: 142_000_000, txBytes: 8_000_000),
-                LanClient(hostname: "nas-backup", ip: "10.0.0.8", mac: "aa:bb:cc:00:00:08", rxBytes: 96_000_000, txBytes: 210_000_000),
-                LanClient(hostname: "ipad-kids", ip: "10.0.0.51", mac: "aa:bb:cc:00:00:51", rxBytes: 54_000_000, txBytes: 6_000_000),
-                LanClient(hostname: "printer", ip: "10.0.0.9", mac: "aa:bb:cc:00:00:09", rxBytes: 2_400_000, txBytes: 800_000),
+                LanClient(hostname: "appletv-lounge", ip: "10.0.0.21", mac: "aa:bb:cc:00:00:21", group: "lan", band: "5ghz", rxBytes: 820_000_000, txBytes: 40_000_000, rxBps: 18_000_000, txBps: 1_200_000),
+                LanClient(hostname: "odin-desk", ip: "10.0.0.12", mac: "aa:bb:cc:00:00:12", group: "lan", band: "wired", rxBytes: 410_000_000, txBytes: 95_000_000, rxBps: 6_400_000, txBps: 2_100_000),
+                LanClient(hostname: "iphone-david", ip: "10.0.0.44", mac: "aa:bb:cc:00:00:44", group: "wifi", band: "5ghz", rxBytes: 188_000_000, txBytes: 22_000_000, rxBps: 2_200_000, txBps: 400_000),
+                LanClient(hostname: "living-room-tv", ip: "10.0.0.30", mac: "aa:bb:cc:00:00:30", group: "lan", band: "wired", rxBytes: 142_000_000, txBytes: 8_000_000, rxBps: 9_800_000, txBps: 200_000),
+                LanClient(hostname: "nas-backup", ip: "10.0.0.8", mac: "aa:bb:cc:00:00:08", group: "lan", band: "wired", rxBytes: 96_000_000, txBytes: 210_000_000, rxBps: 1_100_000, txBps: 8_400_000),
+                LanClient(hostname: "ipad-kids", ip: "10.0.0.51", mac: "aa:bb:cc:00:00:51", group: "wifi", band: "2.4ghz", rxBytes: 54_000_000, txBytes: 6_000_000, rxBps: 800_000, txBps: 90_000),
+                LanClient(hostname: "printer", ip: "10.0.0.9", mac: "aa:bb:cc:00:00:09", group: "lan", band: "wired", rxBytes: 2_400_000, txBytes: 800_000, rxBps: 12_000, txBps: 4_000),
             ],
             xyops: XyOpsInfo(
                 alerts: [
