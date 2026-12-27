@@ -28,11 +28,11 @@ function setTab(tab) {
     btn.classList.toggle("active", btn.dataset.tab === tab);
   });
   const signedIn = Boolean(state.me);
-  show("login-view", !signedIn && tab !== "dashboard");
-  show("dashboard-view", tab === "dashboard");
+  show("login-view", !signedIn);
+  show("dashboard-view", signedIn && tab === "dashboard");
   show("settings-view", signedIn && tab === "settings");
   show("account-view", signedIn && tab === "account");
-  if (tab === "dashboard") loadDashboard();
+  if (signedIn && tab === "dashboard") loadDashboard();
   if (signedIn && tab === "settings") loadSettings();
   if (signedIn && tab === "account") loadAccount();
 }
@@ -85,34 +85,21 @@ function pickIp(obj) {
 }
 
 async function loadDashboard() {
-  $("dash-status").textContent = "Loading snapshot...";
-  const { res, data } = await api("/api/v1/dashboard");
+  if (!state.me) return;
+  if (window.LuxPreview) window.LuxPreview.showLoading();
+  const { res, data } = await api("/api/preview");
+  if (res.status === 401) {
+    state.me = null;
+    applyChrome();
+    setTab("dashboard");
+    return;
+  }
   if (!res.ok) {
-    $("dash-status").textContent = data?.error || "Unable to load dashboard";
-    $("dash-grid").innerHTML = "";
+    if (window.LuxPreview) window.LuxPreview.showError(data?.error || "Unable to load dashboard");
     return;
   }
   applyLogoText(data.logoText);
-  $("dash-status").textContent = "Live preview. Hover WAN or VPN addresses to reveal them.";
-  const hosts = Array.isArray(data.hosts) ? data.hosts : [];
-  const hostCards = hosts.map((h) => {
-    const cpu = formatPercent(h.cpu?.usagePercent);
-    const mem = formatPercent(h.mem?.usedPercent);
-    return `<article class="stat"><h2>${escapeHtml(String(h.host || "host"))}</h2>
-      <div class="value">${cpu} CPU</div>
-      <div class="muted">${mem} memory</div></article>`;
-  }).join("");
-  const wanIp = pickIp(data.wan);
-  const vpnIp = data.vpn?.ip || pickIp(data.vpn?.live) || pickIp(data.vpn?.publicIp) || data.vpn?.publicIp?.public_ip || "";
-  const running = data.containers?.running ?? 0;
-  const total = data.containers?.total ?? 0;
-  $("dash-grid").innerHTML = `
-    <article class="stat"><h2>WAN</h2><div class="value">${blurValue(wanIp)}</div></article>
-    <article class="stat"><h2>VPN</h2><div class="value">${blurValue(vpnIp)}</div></article>
-    <article class="stat"><h2>Containers</h2><div class="value">${running} / ${total}</div><div class="muted">running</div></article>
-    <article class="stat"><h2>Glance</h2><div class="value">${escapeHtml(String(data.glance || "n/a"))}</div></article>
-    ${hostCards}
-  `;
+  if (window.LuxPreview) window.LuxPreview.render(data);
 }
 
 function sourceCard(source) {
@@ -171,7 +158,7 @@ async function loadAccount() {
 document.querySelectorAll(".tab").forEach((btn) => {
   btn.addEventListener("click", () => {
     const tab = btn.dataset.tab;
-    if ((tab === "settings" || tab === "account") && !state.me) {
+    if (!state.me) {
       history.replaceState({}, "", "/login");
     } else {
       history.replaceState({}, "", tab === "dashboard" ? "/" : `/${tab}`);
@@ -194,8 +181,8 @@ $("login-form").addEventListener("submit", async (event) => {
   }
   $("login-error").hidden = true;
   await refreshMe();
-  const next = location.pathname === "/account" ? "account" : "settings";
-  history.replaceState({}, "", `/${next}`);
+  const next = location.pathname === "/account" ? "account" : location.pathname === "/settings" ? "settings" : "dashboard";
+  history.replaceState({}, "", next === "dashboard" ? "/" : `/${next}`);
   setTab(next);
 });
 
@@ -203,7 +190,8 @@ $("logout").addEventListener("click", async () => {
   await api("/api/auth/logout", { method: "POST" });
   state.me = null;
   applyChrome();
-  history.replaceState({}, "", "/");
+  if (window.LuxPreview) window.LuxPreview.reset();
+  history.replaceState({}, "", "/login");
   setTab("dashboard");
 });
 
@@ -287,9 +275,13 @@ $("token-clear").addEventListener("click", async () => {
 });
 
 const path = location.pathname;
-const initial = path.startsWith("/settings") ? "settings" : path.startsWith("/account") ? "account" : path.startsWith("/login") ? "settings" : "dashboard";
+const initial = path.startsWith("/settings") ? "settings" : path.startsWith("/account") ? "account" : "dashboard";
+
+if (window.LuxPreview) {
+  window.LuxPreview.onRefresh = () => loadDashboard();
+}
 
 refreshMe().then(() => setTab(initial));
 setInterval(() => {
-  if (state.tab === "dashboard") loadDashboard();
-}, 15000);
+  if (state.tab === "dashboard" && state.me) loadDashboard();
+}, 30000);

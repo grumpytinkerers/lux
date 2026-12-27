@@ -28,7 +28,7 @@
       <main>
         <section id="login-view" class="panel login" hidden>
           <h1>Sign in</h1>
-          <p class="muted">Settings and account changes require a session.</p>
+          <p class="muted">The dashboard preview, settings, and account changes require a session.</p>
           <form id="login-form">
             <label>Username <input name="username" autocomplete="username" required /></label>
             <label>Password <input name="password" type="password" autocomplete="current-password" required /></label>
@@ -37,13 +37,12 @@
           </form>
         </section>
 
-        <section id="dashboard-view" class="panel">
+        <section id="dashboard-view" class="panel preview-panel">
           <div class="panel-head">
             <h1>Dashboard Preview</h1>
-            <p class="muted">Read-only snapshot for the Apple TV app. WAN and VPN addresses stay blurred until hovered.</p>
+            <p class="muted">Live read-only NetOps preview of the Lux wallboard. WAN and VPN addresses stay blurred until hovered.</p>
           </div>
-          <div id="dash-status" class="muted">Loading snapshot...</div>
-          <div id="dash-grid" class="grid"></div>
+          <div id="preview-root" class="preview-root"></div>
         </section>
 
         <section id="settings-view" class="panel" hidden>
@@ -89,6 +88,7 @@
         </section>
       </main>
     </div>
+    <script src="/preview.js"></script>
     <script src="/app.js"></script>
   </body>
 </html>

@@ -7,6 +7,7 @@ import { currentUser, requireSession } from "./lib/auth.js";
 import { authRouter } from "./routes/auth.js";
 import { settingsRouter, sourceTestRouter } from "./routes/settings.js";
 import { apiV1Router } from "./routes/api.js";
+import { previewRouter } from "./routes/preview.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
@@ -37,6 +38,7 @@ export function createApp() {
   app.use("/api/settings", settingsRouter);
   app.use("/api/sources", sourceTestRouter);
   app.use("/api/v1", apiV1Router);
+  app.use("/api/preview", previewRouter);
 
   const staticDir = publicDir();
   app.use(express.static(staticDir, { index: false }));

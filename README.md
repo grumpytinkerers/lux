@@ -1,6 +1,6 @@
 # Lux
 
-Read-only homelab data collector and authenticated settings UI. Serves a normalized JSON API for the Lux Apple TV app.
+Read-only homelab data collector and authenticated settings UI. Serves a normalized JSON API for the Lux Apple TV app and a live NetOps dashboard preview in the web UI.
 
 ## Runtime
 
@@ -30,6 +30,8 @@ Read-only dashboard endpoints (LAN-open unless a read-only API token is set):
 - `GET /api/v1/hosts`
 
 When a token is configured, send `Authorization: Bearer <token>` or `X-API-Key: <token>`. A signed-in settings session is also accepted.
+
+The signed-in web preview uses `GET /api/preview`, which always requires the admin session cookie and returns the same live dashboard JSON as `GET /api/v1/dashboard`.
 
 ## Layout
 
