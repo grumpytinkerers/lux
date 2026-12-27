@@ -1,5 +1,7 @@
 import { SOURCE_CATALOG } from "./catalog.js";
 import {
+  asArray,
+  asRecord,
   joinContainerTelemetry,
   shapeAdguard,
   shapeAlerts,
@@ -7,6 +9,7 @@ import {
   shapeHostTelemetry,
   shapeLanClients,
   shapeMediaPipeline,
+  shapePlexLibrary,
   shapeSpeedtest,
   shapeStorage,
   shapeStreams,
@@ -14,6 +17,7 @@ import {
   shapeWan,
   shapeXyops,
   ensureValhalHost,
+  str,
   valhalUptime,
 } from "./dashboard.js";
 import { httpRequest, joinUrl } from "./http.js";
@@ -359,21 +363,75 @@ async function collectDockerStats(live: unknown): Promise<Record<string, unknown
   return statsById;
 }
 
-function sabnzbdPath(): string {
+function sabnzbdPath(mode = "queue", extra = ""): string {
   const key = loadSettings().sources.sabnzbd?.secrets.apiKey;
   const q = key ? `&apikey=${encodeURIComponent(key)}` : "";
-  return `/api?mode=queue&output=json${q}`;
+  return `/api?mode=${encodeURIComponent(mode)}&output=json${extra}${q}`;
+}
+
+function sabnzbdHistoryPath(): string {
+  return sabnzbdPath("history", "&limit=5");
+}
+
+function plexTokenPath(path: string, extra: Record<string, string> = {}): string {
+  const token = loadSettings().sources.plex?.secrets.token;
+  const params = new URLSearchParams(extra);
+  if (token) params.set("X-Plex-Token", token);
+  const q = params.toString();
+  return q ? `${path}?${q}` : path;
 }
 
 function plexSessionsPath(): string {
-  const token = loadSettings().sources.plex?.secrets.token;
-  const q = token ? `?X-Plex-Token=${encodeURIComponent(token)}` : "";
-  return `/status/sessions${q}`;
+  return plexTokenPath("/status/sessions");
 }
 
-function tautulliPath(cmd = "get_activity"): string {
+function tautulliPath(cmd = "get_activity", extra = ""): string {
   const key = loadSettings().sources.tautulli?.secrets.apiKey ?? "";
-  return `/api/v2?apikey=${encodeURIComponent(key)}&cmd=${encodeURIComponent(cmd)}`;
+  return `/api/v2?apikey=${encodeURIComponent(key)}&cmd=${encodeURIComponent(cmd)}${extra}`;
+}
+
+function calendarWindow(): { start: string; end: string } {
+  const start = new Date();
+  const end = new Date(start.getTime() + 7 * 24 * 60 * 60 * 1000);
+  return { start: start.toISOString().slice(0, 10), end: end.toISOString().slice(0, 10) };
+}
+
+async function collectPlexLibrary() {
+  const stored = loadSettings().sources.plex;
+  if (!stored?.enabled || !sourceConfigured("plex")) {
+    return shapePlexLibrary(null);
+  }
+  const [sections, recentlyAdded] = await Promise.all([
+    extraJson("plex", plexTokenPath("/library/sections")),
+    extraJson(
+      "plex",
+      plexTokenPath("/library/recentlyAdded", { "X-Plex-Container-Start": "0", "X-Plex-Container-Size": "6" }),
+    ),
+  ]);
+  const dirs = asArray(asRecord(asRecord(sections)?.MediaContainer)?.Directory ?? asRecord(sections)?.Directory);
+  const episodeCounts: Record<string, number> = {};
+  await Promise.all(
+    dirs
+      .map((item) => asRecord(item) ?? {})
+      .filter((dir) => str(dir.type).toLowerCase() === "show")
+      .slice(0, 8)
+      .map(async (dir) => {
+        const key = str(dir.key ?? dir.uuid);
+        if (!key) return;
+        const data = await extraJson(
+          "plex",
+          plexTokenPath(`/library/sections/${encodeURIComponent(key)}/all`, {
+            type: "4",
+            "X-Plex-Container-Start": "0",
+            "X-Plex-Container-Size": "0",
+          }),
+        );
+        const container = asRecord(asRecord(data)?.MediaContainer) ?? asRecord(data);
+        const total = Number(container?.totalSize ?? container?.size);
+        if (Number.isFinite(total)) episodeCounts[key] = total;
+      }),
+  );
+  return shapePlexLibrary(sections, { episodeCounts, recentlyAdded });
 }
 
 function shapeContainers(live: unknown, statsById: Record<string, unknown>, measurements: Record<string, Record<string, unknown>[]>) {
@@ -438,6 +496,7 @@ export async function collectSnapshot(): Promise<Snapshot> {
     ? "/api/v1/results?sort=-created_at&page[size]=48&filter[status]=completed"
     : "/chart.json?range=24h";
 
+  const calendar = calendarWindow();
   const [
     sleipnirHistory,
     xyopsAlerts,
@@ -450,6 +509,14 @@ export async function collectSnapshot(): Promise<Snapshot> {
     tautulliUsers,
     tautulliStats,
     tdarrNodes,
+    plexLibrary,
+    tautulliPlays,
+    tautulliStreamTypes,
+    sabHistory,
+    sonarrSeries,
+    sonarrCalendar,
+    radarrMovies,
+    radarrCalendar,
   ] = await Promise.all([
     extraJson("sleipnir", sleipnirHistoryPath),
     extraJson("xyops", "/api/app/get_active_alerts/v1"),
@@ -462,6 +529,14 @@ export async function collectSnapshot(): Promise<Snapshot> {
     extraJson("tautulli", tautulliPath("get_users")),
     extraJson("tautulli", tautulliPath("get_home_stats")),
     extraJson("tdarr", "/api/v2/get-nodes"),
+    collectPlexLibrary(),
+    extraJson("tautulli", tautulliPath("get_plays_by_date", "&time_range=14")),
+    extraJson("tautulli", tautulliPath("get_plays_by_stream_type", "&time_range=14")),
+    extraJson("sabnzbd", sabnzbdHistoryPath()),
+    extraJson("sonarr", "/api/v3/series"),
+    extraJson("sonarr", `/api/v3/calendar?start=${calendar.start}&end=${calendar.end}&includeSeries=true`),
+    extraJson("radarr", "/api/v3/movie"),
+    extraJson("radarr", `/api/v3/calendar?start=${calendar.start}&end=${calendar.end}`),
   ]);
 
   const hosts = shapeHosts(influx.measurements);
@@ -498,7 +573,21 @@ export async function collectSnapshot(): Promise<Snapshot> {
     livePack.live.plex,
     { users: tautulliUsers, homeStats: tautulliStats },
   );
-  const pipeline = shapeMediaPipeline(livePack.live, { seerrRequests, tdarrNodes });
+  const pipeline = shapeMediaPipeline(livePack.live, {
+    seerrRequests,
+    tdarrNodes,
+    plexLibrary,
+    tautulliPlays,
+    tautulliStreamTypes,
+    tautulliUsers: streams.users,
+    tautulliRecent: streams.recent,
+    sabHistory,
+    sonarrSeries,
+    sonarrCalendar,
+    radarrMovies,
+    radarrCalendar,
+    streams: [...streams.active, ...streams.recent],
+  });
   const containerSummary = joinContainerTelemetry(shapeContainersDetailed(livePack.live.docker, dockerStats), influx.measurements);
   const alerts = shapeAlerts({
     sources,

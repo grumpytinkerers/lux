@@ -623,67 +623,190 @@ function playbackBadge(stream) {
   return stream.playback || stream.status || "playing";
 }
 
+function seerrTint(status) {
+  const value = String(status || "").toLowerCase();
+  if (value === "pending") return PALETTE.amber;
+  if (value === "processing") return PALETTE.violet;
+  if (value === "approved") return PALETTE.cyan;
+  if (value === "available" || value === "completed") return PALETTE.mint;
+  return PALETTE.magenta;
+}
+
+function shortDate(value) {
+  const text = String(value || "");
+  if (/^\d{4}-\d{2}-\d{2}/.test(text)) return text.slice(5, 10);
+  return text.slice(0, 10) || "";
+}
+
+function formatHours(seconds) {
+  const n = num(seconds);
+  if (n === null) return "n/a";
+  return `${compactDecimal(n / 3600)} h`;
+}
+
+function formatGb(value) {
+  if (value === null || value === undefined || value === "") return "n/a";
+  const n = num(value);
+  return n === null ? "n/a" : `${compactDecimal(n)} GB`;
+}
+
+function stackedPlayBars(rows) {
+  if (!rows.length) return emptyChart();
+  const width = 520;
+  const height = 168;
+  const padX = 28;
+  const padY = 18;
+  const max = Math.max(...rows.map((row) => (num(row.movies) ?? 0) + (num(row.tv) ?? 0) || num(row.total) || 0), 1);
+  const gap = 6;
+  const barW = (width - padX * 2 - gap * Math.max(rows.length - 1, 0)) / rows.length;
+  const bars = rows.map((row, index) => {
+    const movies = num(row.movies) ?? 0;
+    const tv = num(row.tv) ?? 0;
+    const total = movies + tv || num(row.total) || 0;
+    const movieH = (movies / max) * (height - padY * 2);
+    const tvH = (tv / max) * (height - padY * 2);
+    const totalH = Math.max(total ? 2 : 0, (total / max) * (height - padY * 2));
+    const x = padX + index * (barW + gap);
+    const movieY = height - padY - movieH;
+    const tvY = movieY - tvH;
+    if (movies || tv) {
+      return `<rect x="${x.toFixed(1)}" y="${movieY.toFixed(1)}" width="${Math.max(barW, 3).toFixed(1)}" height="${Math.max(movieH, movies ? 2 : 0).toFixed(1)}" rx="3" fill="${PALETTE.cyan}"></rect>
+        <rect x="${x.toFixed(1)}" y="${tvY.toFixed(1)}" width="${Math.max(barW, 3).toFixed(1)}" height="${Math.max(tvH, tv ? 2 : 0).toFixed(1)}" rx="3" fill="${PALETTE.violet}"></rect>`;
+    }
+    return `<rect x="${x.toFixed(1)}" y="${(height - padY - totalH).toFixed(1)}" width="${Math.max(barW, 3).toFixed(1)}" height="${totalH.toFixed(1)}" rx="3" fill="${PALETTE.cyan}"></rect>`;
+  }).join("");
+  const first = shortDate(rows[0]?.date);
+  const mid = shortDate(rows[Math.floor((rows.length - 1) / 2)]?.date);
+  const last = shortDate(rows[rows.length - 1]?.date);
+  return `${legend([{ name: "Movies", tint: PALETTE.cyan }, { name: "TV", tint: PALETTE.violet }])}
+    <div class="bar-chart"><svg viewBox="0 0 ${width} ${height}" preserveAspectRatio="none" aria-hidden="true">
+      <text x="4" y="14" fill="#9aa3b8" font-size="11">${compactDecimal(max)}</text>
+      <text x="4" y="${height - 4}" fill="#9aa3b8" font-size="11">0</text>
+      <line x1="${padX}" y1="${height - padY}" x2="${width - padX}" y2="${height - padY}" stroke="#161C36" stroke-width="1"></line>
+      ${bars}
+    </svg></div>
+    <div class="chart-axis"><span>${escapeHtml(first)}</span><span>${escapeHtml(mid)}</span><span>${escapeHtml(last)}</span></div>`;
+}
+
+function segmentedBar(parts) {
+  const total = parts.reduce((sum, part) => sum + (num(part.value) ?? 0), 0);
+  if (!total) return `<div class="seg-bar empty"></div>`;
+  return `<div class="seg-bar">${parts.map((part) => {
+    const width = Math.max(0, ((num(part.value) ?? 0) / total) * 100);
+    return width ? `<span style="width:${width}%;background:${part.tint}" title="${escapeHtml(part.name)}"></span>` : "";
+  }).join("")}</div>`;
+}
+
+function streamPins(streams) {
+  return (streams || []).filter((stream) => num(stream.lat) !== null && (num(stream.lon) !== null || num(stream.lng) !== null));
+}
+
 function renderMedia(payload) {
   const streams = payload.streams || {};
   const media = payload.media || {};
+  const plex = media.plex || {};
+  const seerr = media.seerr || {};
+  const sab = media.sabnzbd || {};
+  const mix = media.playbackMix || media.tautulli?.streamMix || {};
   const active = streams.active || [];
   const recent = streams.recent || [];
-  const requests = media.seerr?.requests || [];
+  const requests = seerr.requests || [];
   const idle = active.length === 0;
-  const shown = idle ? recent.slice(0, 6) : active;
+  const shown = idle ? recent.slice(0, 6) : active.slice(0, 6);
+  const plays = media.tautulli?.playsByDate || [];
+  const users = streams.users || media.tautulli?.users || [];
+  const upcoming = media.upcoming || [...(media.sonarr?.upcoming || []), ...(media.radarr?.upcoming || [])].slice(0, 6);
+  const pins = streamPins(active.concat(recent));
+  const mixTotal = num(mix.total) || ((num(mix.directPlay) ?? 0) + (num(mix.directStream) ?? 0) + (num(mix.transcode) ?? 0));
+  const directPct = mixTotal ? (((num(mix.directPlay) ?? 0) + (num(mix.directStream) ?? 0)) / mixTotal) * 100 : 0;
   const streamCards = shown.length
     ? shown.map((stream) => `<div class="stream-card ${idle ? "recent" : ""}">
         <div class="stream-top"><strong>${escapeHtml(stream.title || "Untitled")}</strong><span class="status-pill ${/transcode/i.test(stream.playback || "") ? "warn" : ""}">${escapeHtml(playbackBadge(stream))}</span></div>
-        <div class="sub">${escapeHtml(stream.user || "Unknown")}  ${escapeHtml(stream.client || "")}  ${escapeHtml([stream.city, stream.country].filter(Boolean).join(", ") || "Unknown location")}  ${formatMbps(stream.bitrateMbps)}</div>
+        <div class="sub">${escapeHtml(stream.user || "Unknown")}  ${escapeHtml(stream.client || "")}  ${formatMbps(stream.bitrateMbps)}</div>
         ${usageBar(stream.progressPercent, PALETTE.cyan)}
       </div>`).join("")
-    : `<p class="muted">No recent streams.</p>`;
-  const bitrateRows = (active.length ? active : recent.slice(0, 8))
-    .filter((stream) => num(stream.bitrateMbps) !== null)
-    .map((stream, index) => ({
-      name: stream.title || "Untitled",
-      value: stream.bitrateMbps,
-      display: formatMbps(stream.bitrateMbps),
-      tint: [PALETTE.cyan, PALETTE.violet, PALETTE.mint, PALETTE.amber, PALETTE.magenta][index % 5],
-    }));
+    : `<div class="stream-card recent"><strong>No recent playback</strong><div class="sub">Waiting for the next Plex session.</div></div>`;
   return `<div class="preview-head">
       <h2>Media</h2>
       <div style="color:${PALETTE.mint}">${streams.activeCount ?? active.length} active  ${formatMbps(streams.totalMbps)}</div>
     </div>
-    <div class="media-top">
+    <div class="media-kpis">
       <article class="media-card">
-        <div class="muted">${idle ? "Recent streams" : "Active streams"}</div>
-        <div class="stream-list ${idle ? "idle" : ""}">${streamCards}</div>
-        <div class="muted" style="margin-top:14px">Stream map</div>
-        ${streamMap(active.concat(recent))}
+        <div class="muted">Plex library</div>
+        <div class="icon-pills">
+          <span class="icon-pill">Movies <strong>${plex.movies ?? 0}</strong></span>
+          <span class="icon-pill">Shows <strong>${plex.shows ?? 0}</strong></span>
+          <span class="icon-pill">Episodes <strong>${plex.episodes ?? 0}</strong></span>
+        </div>
+        <div class="sub">${plex.music ?? 0} music  ${plex.totalItems ?? 0} items</div>
       </article>
-      <div>
-        <article class="media-card" style="margin-bottom:12px">
-          <div class="muted">Seerr requests</div>
-          <div class="metric-row" style="margin:10px 0">
-            <div class="metric"><div class="k">Pending</div><div class="v" style="color:${PALETTE.amber}">${media.seerr?.pending ?? 0}</div></div>
-            <div class="metric"><div class="k">Approved</div><div class="v" style="color:${PALETTE.mint}">${media.seerr?.approved ?? 0}</div></div>
-            <div class="metric"><div class="k">Available</div><div class="v">${media.seerr?.available ?? 0}</div></div>
+      <article class="media-card">
+        <div class="muted">Seerr requests</div>
+        ${segmentedBar([
+          { name: "Available", value: seerr.available, tint: PALETTE.mint },
+          { name: "Approved", value: seerr.approved, tint: PALETTE.cyan },
+          { name: "Processing", value: seerr.processing, tint: PALETTE.violet },
+          { name: "Pending", value: seerr.pending, tint: PALETTE.amber },
+        ])}
+        <div class="metric-row">
+          <div class="metric"><div class="k">Available</div><div class="v" style="color:${PALETTE.mint}">${seerr.available ?? 0}</div></div>
+          <div class="metric"><div class="k">Pending</div><div class="v" style="color:${PALETTE.amber}">${seerr.pending ?? 0}</div></div>
+          <div class="metric"><div class="k">Movie / TV</div><div class="v">${seerr.movie ?? 0} / ${seerr.tv ?? 0}</div></div>
+        </div>
+      </article>
+      <article class="media-card">
+        <div class="muted">Download pipeline</div>
+        <div class="icon-pills">
+          <span class="icon-pill">${sab.paused ? "Paused" : escapeHtml(sab.status || "Idle")}</span>
+          <span class="icon-pill">${escapeHtml(sab.speed || "0")} </span>
+          <span class="icon-pill">${sab.queueCount ?? 0} queued</span>
+        </div>
+        <div class="metric-row">
+          <div class="metric"><div class="k">Today</div><div class="v">${escapeHtml(sab.daySize || "n/a")}</div></div>
+          <div class="metric"><div class="k">Week</div><div class="v">${escapeHtml(sab.weekSize || "n/a")}</div></div>
+          <div class="metric"><div class="k">Month</div><div class="v">${escapeHtml(sab.monthSize || "n/a")}</div></div>
+          <div class="metric"><div class="k">NAS free</div><div class="v">${formatGb(sab.diskspaceGb ?? sab.diskspace1)}</div></div>
+        </div>
+        <div class="sub">Sonarr ${media.sonarr?.seriesCount ?? 0} series  Radarr ${media.radarr?.movieCount ?? 0} movies  Tdarr ${media.tdarr?.queue ?? 0}</div>
+      </article>
+      <article class="media-card">
+        <div class="muted">Playback mix 14d</div>
+        <div class="donut-wrap compact">
+          ${donut(directPct, PALETTE.mint)}
+          <div>
+            <div class="metric"><div class="k">Direct play</div><div class="v">${mix.directPlay ?? 0}</div></div>
+            <div class="metric"><div class="k">Transcode</div><div class="v" style="color:${PALETTE.amber}">${mix.transcode ?? 0}</div></div>
+            <div class="sub">${streams.activeCount ?? active.length} active streams</div>
           </div>
-          <div class="req-list">${requests.slice(0, 6).map((item) => `<div class="req-row"><div>${escapeHtml(item.title)}</div><div class="sub">${escapeHtml(item.requestedBy)}  ${escapeHtml(item.status)}</div></div>`).join("") || `<p class="muted">No requests.</p>`}</div>
-        </article>
-        <article class="media-card">
-          <div class="muted">SABnzbd ${media.sabnzbd?.paused ? "paused" : escapeHtml(media.sabnzbd?.status || "")}</div>
-          <div class="sub">Remaining ${escapeHtml(media.sabnzbd?.remaining || "n/a")}  ${escapeHtml(media.sabnzbd?.speed || "")}</div>
-          <div class="pipe-list">${(media.sabnzbd?.downloads || []).map((item) => `<div class="sab-row"><div class="pipe-row"><span>${escapeHtml(item.title)}</span><span class="muted">${escapeHtml(item.status)}  ${formatPercent(item.percentage)}  ${escapeHtml(item.timeleft || "")}</span></div>${usageBar(item.percentage, media.sabnzbd?.paused ? PALETTE.amber : PALETTE.violet)}</div>`).join("") || `<p class="muted">Queue empty.</p>`}</div>
-        </article>
-      </div>
+        </div>
+      </article>
+    </div>
+    <div class="media-mid">
+      <article class="media-card">
+        <div class="muted">14-day play activity</div>
+        ${stackedPlayBars(plays)}
+      </article>
+      <article class="media-card">
+        <div class="muted ${idle ? "idle-label" : ""}">${idle ? "Top Plex users  idle" : "Top Plex users"}</div>
+        ${horizontalBars(users.slice(0, 6).map((user, index) => ({
+          name: user.name,
+          value: user.plays,
+          display: `${user.plays ?? 0}  ${formatHours(user.duration)}`,
+          tint: [PALETTE.cyan, PALETTE.violet, PALETTE.mint, PALETTE.amber, PALETTE.magenta][index % 5],
+        })), "No user stats.")}
+      </article>
     </div>
     <div class="media-bot">
       <article class="media-card">
-        <div class="muted">Stream bitrate</div>
-        ${horizontalBars(bitrateRows, "No active streams.")}
+        <div class="muted">${idle ? "Recently watched" : "Now playing"}</div>
+        <div class="stream-list ${idle ? "idle" : ""}">${streamCards}</div>
+        ${pins.length ? `<div class="muted" style="margin-top:12px">Stream map</div>${streamMap(pins)}` : ""}
       </article>
       <article class="media-card">
-        <div class="muted ${idle ? "idle-label" : ""}">${idle ? "Top users  idle" : "Top users"}</div>
-        ${horizontalBars((streams.users || []).slice(0, idle ? 8 : 6).map((user, index) => ({ name: user.name, value: user.plays, tint: [PALETTE.cyan, PALETTE.violet, PALETTE.mint, PALETTE.amber][index % 4] })), "No user stats.")}
-        <div class="muted" style="margin-top:12px">Sonarr / Radarr</div>
-        <div class="pipe-list">${[...(media.sonarr?.items || []).map((item) => ({ ...item, kind: "Sonarr" })), ...(media.radarr?.items || []).map((item) => ({ ...item, kind: "Radarr" }))].slice(0, 6).map((item) => `<div class="pipe-row"><span>${escapeHtml(item.kind)}  ${escapeHtml(item.title)}</span><span class="muted">${escapeHtml(item.status || "")}</span></div>`).join("") || `<p class="muted">No queued titles.</p>`}</div>
+        <div class="muted">Recent requests and upcoming</div>
+        <div class="req-list">${requests.slice(0, 6).map((item) => `<div class="req-row"><div>${escapeHtml(item.title)}<div class="sub">${escapeHtml(item.requestedBy)}  ${escapeHtml(item.mediaType || "")}</div></div><span class="status-pill" style="background:${seerrTint(item.status)}">${escapeHtml(item.status)}</span></div>`).join("") || `<p class="muted">No requests.</p>`}</div>
+        <div class="muted" style="margin-top:12px">Upcoming 7 days</div>
+        <div class="pipe-list">${upcoming.slice(0, 6).map((item) => `<div class="pipe-row"><span>${escapeHtml(item.title)}</span><span class="muted">${escapeHtml(shortDate(item.date))}  ${escapeHtml(item.subtitle || item.mediaType || "")}</span></div>`).join("") || `<p class="muted">No upcoming releases.</p>`}</div>
       </article>
     </div>`;
 }

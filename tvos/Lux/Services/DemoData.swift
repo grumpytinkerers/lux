@@ -274,7 +274,13 @@ enum DemoData {
                     downloads: [
                         SabDownload(title: "Andor.S2E8", status: "Downloading", size: "4.2 GB", timeleft: "0:08:12", percentage: 62),
                         SabDownload(title: "Heat.2", status: "Queued", size: "18.1 GB", timeleft: "0:42:00", percentage: 0),
-                    ]
+                    ],
+                    daySize: "18.2 GB",
+                    weekSize: "96.5 GB",
+                    monthSize: "410.1 GB",
+                    totalSize: "8.4 TB",
+                    diskspace1: 842.4,
+                    diskspaceGb: 842.4
                 ),
                 tdarr: TdarrInfo(status: "ok", queue: 14, transcoding: 2, workers: 2, fps: 42),
                 seerr: SeerrInfo(
@@ -283,6 +289,8 @@ enum DemoData {
                     processing: 1,
                     available: 42,
                     total: 51,
+                    movie: 22,
+                    tv: 29,
                     requests: [
                         SeerrRequest(idValue: "1", title: "Heat 2", mediaType: "movie", requestedBy: "David", status: "pending", requestedAt: "2026-12-27T10:00:00Z"),
                         SeerrRequest(idValue: "2", title: "Severance S2E5", mediaType: "tv", requestedBy: "Freya", status: "pending", requestedAt: "2026-12-27T09:12:00Z"),
@@ -293,8 +301,51 @@ enum DemoData {
                         SeerrRequest(idValue: "2", title: "Severance S2E5", mediaType: "tv", requestedBy: "Freya", status: "pending", requestedAt: "2026-12-27T09:12:00Z"),
                     ]
                 ),
-                sonarr: ArrInfo(queueCount: 2, items: [QueueItem(title: "Andor S2E8", status: "downloading"), QueueItem(title: "Severance S2E5", status: "queued")]),
-                radarr: ArrInfo(queueCount: 1, items: [QueueItem(title: "Heat 2", status: "downloading")])
+                sonarr: ArrInfo(
+                    queueCount: 2,
+                    items: [QueueItem(title: "Andor S2E8", status: "downloading"), QueueItem(title: "Severance S2E5", status: "queued")],
+                    seriesCount: 86,
+                    episodeFileCount: 1840,
+                    upcoming: [
+                        UpcomingItem(title: "Andor", mediaType: "tv", date: "2026-12-29T02:00:00Z", subtitle: "S02E08  Who Is Alive?"),
+                        UpcomingItem(title: "Severance", mediaType: "tv", date: "2026-12-31T01:00:00Z", subtitle: "S02E06  Attila"),
+                    ]
+                ),
+                radarr: ArrInfo(
+                    queueCount: 1,
+                    items: [QueueItem(title: "Heat 2", status: "downloading")],
+                    movieCount: 412,
+                    sizeOnDiskBytes: 8_400_000_000_000,
+                    upcoming: [UpcomingItem(title: "Heat 2", mediaType: "movie", date: "2026-12-30T00:00:00Z", subtitle: "Digital")]
+                ),
+                plex: PlexLibraryInfo(
+                    movies: 412,
+                    shows: 86,
+                    episodes: 1840,
+                    music: 54,
+                    totalItems: 2392,
+                    recentlyAdded: [
+                        PlexRecentItem(title: "Arrival", type: "movie", addedAt: "2026-12-27T08:00:00Z"),
+                        PlexRecentItem(title: "Severance - E5", type: "episode", addedAt: "2026-12-26T21:00:00Z"),
+                    ]
+                ),
+                tautulli: TautulliMediaInfo(
+                    playsByDate: (0..<14).map { index in
+                        PlayDay(date: String(format: "2026-12-%02d", index + 14), movies: 2 + (index % 4), tv: 4 + (index % 5), total: 6 + (index % 7))
+                    },
+                    streamMix: StreamMix(directPlay: 86, directStream: 18, transcode: 22, total: 126),
+                    users: [
+                        PlexUserStat(name: "David", plays: 182, duration: 420000),
+                        PlexUserStat(name: "Freya", plays: 96, duration: 210000),
+                    ],
+                    recent: streamsRecent
+                ),
+                playbackMix: StreamMix(directPlay: 86, directStream: 18, transcode: 22, total: 126),
+                upcoming: [
+                    UpcomingItem(title: "Andor", mediaType: "tv", date: "2026-12-29T02:00:00Z", subtitle: "S02E08  Who Is Alive?"),
+                    UpcomingItem(title: "Heat 2", mediaType: "movie", date: "2026-12-30T00:00:00Z", subtitle: "Digital"),
+                    UpcomingItem(title: "Severance", mediaType: "tv", date: "2026-12-31T01:00:00Z", subtitle: "S02E06  Attila"),
+                ]
             ),
             storage: StorageInfo(
                 device: "md0",

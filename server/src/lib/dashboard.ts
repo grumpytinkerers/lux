@@ -882,23 +882,28 @@ export function shapeSeerrRequests(raw: unknown) {
       const row = asRecord(item) ?? {};
       const media = asRecord(row.media) ?? {};
       const requestedBy = asRecord(row.requestedBy) ?? {};
+      const createdAt = isoTime(row.createdAt ?? row.requestedAt ?? row.updatedAt);
       return {
         id: str(row.id, ""),
         title: str(media.title ?? media.name ?? row.title ?? row.name, "Untitled"),
         mediaType: str(row.type ?? media.mediaType ?? media.media_type, "movie"),
         requestedBy: str(requestedBy.displayName ?? requestedBy.username ?? requestedBy.email ?? row.requestedBy, "Unknown"),
         status: seerrStatus(row.status ?? media.status),
-        requestedAt: isoTime(row.createdAt ?? row.requestedAt ?? row.updatedAt),
+        requestedAt: createdAt,
+        createdAt,
       };
     })
     .slice(0, 20);
   return {
     pending: items.filter((item) => item.status === "pending"),
-    recent: items,
+    recent: items.slice(0, 8),
     counts: {
       pending: items.filter((item) => item.status === "pending").length,
       approved: items.filter((item) => item.status === "approved").length,
+      processing: items.filter((item) => item.status === "processing").length,
       available: items.filter((item) => item.status === "available" || item.status === "completed").length,
+      movie: items.filter((item) => item.mediaType === "movie").length,
+      tv: items.filter((item) => item.mediaType === "tv" || item.mediaType === "show").length,
       total: items.length,
     },
   };
@@ -909,9 +914,235 @@ function queueRecords(value: unknown): Row[] {
   return asArray(row?.records ?? row?.queue ?? value).map((item) => asRecord(item) ?? {});
 }
 
-export function shapeMediaPipeline(live: Record<string, unknown>, extras: { seerrRequests?: unknown; tdarrNodes?: unknown } = {}) {
+function libraryRecords(value: unknown): Row[] {
+  if (Array.isArray(value)) return value.map((item) => asRecord(item) ?? {});
+  const row = asRecord(value);
+  return asArray(row?.records ?? row?.data ?? row?.results).map((item) => asRecord(item) ?? {});
+}
+
+function plexContainer(raw: unknown): Row | null {
+  const wrap = asRecord(raw);
+  return asRecord(wrap?.MediaContainer) ?? wrap;
+}
+
+function unixToIso(value: unknown): string | null {
+  const n = num(value);
+  if (n !== null && n > 1_000_000_000) {
+    const ms = n > 10_000_000_000 ? n : n * 1000;
+    const date = new Date(ms);
+    return Number.isNaN(date.getTime()) ? null : date.toISOString();
+  }
+  return isoTime(value);
+}
+
+function sabSizeLabel(value: unknown): string {
+  const text = str(value);
+  if (text) return text;
+  const n = num(value);
+  return n === null ? "" : String(n);
+}
+
+function sabDiskspaceGb(value: unknown): number | null {
+  const n = num(value);
+  if (n !== null) return round1(n);
+  const text = str(value).toLowerCase();
+  if (!text) return null;
+  const parsed = Number(text.replace(/[^\d.]/g, ""));
+  if (!Number.isFinite(parsed)) return null;
+  if (/\btb?\b|tib/.test(text)) return round1(parsed * 1024);
+  if (/\bmb?\b|mib/.test(text)) return round1(parsed / 1024);
+  return round1(parsed);
+}
+
+function tautulliPayload(raw: unknown): Row | null {
+  const wrap = asRecord(raw);
+  return asRecord(asRecord(wrap?.response)?.data) ?? asRecord(wrap?.data) ?? wrap;
+}
+
+function seriesByName(series: unknown[]): Map<string, number[]> {
+  const map = new Map<string, number[]>();
+  for (const item of series) {
+    const row = asRecord(item);
+    if (!row) continue;
+    const name = str(row.name).toLowerCase();
+    map.set(
+      name,
+      asArray(row.data).map((value) => num(value) ?? 0),
+    );
+  }
+  return map;
+}
+
+function namedSeries(map: Map<string, number[]>, names: string[]): number[] {
+  for (const name of names) {
+    const found = map.get(name);
+    if (found?.length) return found;
+  }
+  return [];
+}
+
+export function shapePlexLibrary(
+  sectionsRaw: unknown,
+  extras: { episodeCounts?: Record<string, number>; recentlyAdded?: unknown } = {},
+) {
+  const container = plexContainer(sectionsRaw);
+  const dirs = asArray(container?.Directory).map((item) => asRecord(item) ?? {});
+  let movies = 0;
+  let shows = 0;
+  let episodes = 0;
+  let music = 0;
+  for (const dir of dirs) {
+    const type = str(dir.type).toLowerCase();
+    const key = str(dir.key ?? dir.uuid);
+    const count = num(dir.count) ?? num(dir.size) ?? num(dir.totalSize) ?? 0;
+    if (type === "movie") movies += count;
+    else if (type === "show") {
+      shows += count;
+      episodes += extras.episodeCounts?.[key] ?? num(dir.episodeCount) ?? 0;
+    } else if (type === "artist" || type === "music") {
+      music += count;
+    }
+  }
+  const recentWrap = plexContainer(extras.recentlyAdded);
+  const recentlyAdded = asArray(recentWrap?.Metadata ?? recentWrap?.Video ?? extras.recentlyAdded)
+    .map((item) => {
+      const row = asRecord(item) ?? {};
+      const show = str(row.grandparentTitle ?? row.parentTitle);
+      const title = str(row.title, "Untitled");
+      return {
+        title: show && title && show !== title ? `${show} - ${title}` : title,
+        type: str(row.type, "movie"),
+        addedAt: unixToIso(row.addedAt ?? row.added_at),
+      };
+    })
+    .slice(0, 6);
+  return {
+    movies,
+    shows,
+    episodes,
+    music,
+    totalItems: movies + shows + episodes + music,
+    recentlyAdded,
+  };
+}
+
+export function shapeTautulliPlays(raw: unknown) {
+  const data = tautulliPayload(raw);
+  const categories = asArray(data?.categories).map((item) => str(item));
+  const series = seriesByName(asArray(data?.series));
+  const movies = namedSeries(series, ["movies", "movie"]);
+  const tv = namedSeries(series, ["tv", "shows", "television"]);
+  const music = namedSeries(series, ["music"]);
+  const totals = namedSeries(series, ["total", "plays"]);
+  const start = Math.max(0, categories.length - 14);
+  return categories.slice(start).map((date, offset) => {
+    const index = start + offset;
+    const moviePlays = movies[index] ?? 0;
+    const tvPlays = tv[index] ?? 0;
+    const total = totals[index] ?? moviePlays + tvPlays + (music[index] ?? 0);
+    return { date, movies: moviePlays, tv: tvPlays, total };
+  });
+}
+
+export function shapeTautulliStreamMix(
+  raw: unknown,
+  fallbackStreams: Array<{ playback?: string; status?: string }> = [],
+) {
+  const data = tautulliPayload(raw);
+  const series = seriesByName(asArray(data?.series));
+  const sum = (values: number[]) => values.reduce((total, value) => total + value, 0);
+  let directPlay = sum(namedSeries(series, ["direct play", "directplay"]));
+  let directStream = sum(namedSeries(series, ["direct stream", "directstream", "copy"]));
+  let transcode = sum(namedSeries(series, ["transcode"]));
+  if (directPlay + directStream + transcode === 0 && fallbackStreams.length) {
+    for (const stream of fallbackStreams) {
+      const value = str(stream.playback ?? stream.status).toLowerCase();
+      if (value.includes("transcode")) transcode += 1;
+      else if (value.includes("direct stream") || value.includes("copy")) directStream += 1;
+      else if (value.includes("direct")) directPlay += 1;
+    }
+  }
+  const total = directPlay + directStream + transcode;
+  return { directPlay, directStream, transcode, total };
+}
+
+export function shapeArrLibrary(raw: unknown, kind: "sonarr" | "radarr") {
+  const rows = libraryRecords(raw);
+  if (kind === "sonarr") {
+    const episodeFileCount = rows.reduce((sum, row) => {
+      const stats = asRecord(row.statistics) ?? {};
+      return sum + (num(stats.episodeFileCount) ?? num(row.episodeFileCount) ?? 0);
+    }, 0);
+    return {
+      seriesCount: rows.length,
+      episodeFileCount,
+      movieCount: 0,
+      sizeOnDiskBytes: rows.reduce((sum, row) => sum + (num(asRecord(row.statistics)?.sizeOnDisk) ?? num(row.sizeOnDisk) ?? 0), 0),
+    };
+  }
+  return {
+    seriesCount: 0,
+    episodeFileCount: 0,
+    movieCount: rows.length,
+    sizeOnDiskBytes: rows.reduce((sum, row) => sum + (num(row.sizeOnDisk) ?? num(asRecord(row.movieFile)?.size) ?? 0), 0),
+  };
+}
+
+export function shapeArrCalendar(raw: unknown, kind: "sonarr" | "radarr") {
+  const rows = libraryRecords(raw);
+  return rows
+    .map((row) => {
+      if (kind === "sonarr") {
+        const series = asRecord(row.series) ?? {};
+        const season = num(row.seasonNumber);
+        const episode = num(row.episodeNumber);
+        const code =
+          season !== null && episode !== null
+            ? `S${String(season).padStart(2, "0")}E${String(episode).padStart(2, "0")}`
+            : "";
+        return {
+          title: str(series.title ?? row.seriesTitle ?? row.title, "Episode"),
+          mediaType: "tv",
+          date: isoTime(row.airDateUtc ?? row.airDate ?? row.date) ?? str(row.airDate),
+          subtitle: [code, str(row.title)].filter(Boolean).join("  "),
+        };
+      }
+      const date = isoTime(row.digitalRelease ?? row.physicalRelease ?? row.inCinemas ?? row.releaseDate);
+      const subtitle = str(row.digitalRelease ? "Digital" : row.physicalRelease ? "Physical" : row.inCinemas ? "Cinema" : row.status);
+      return {
+        title: str(row.title, "Movie"),
+        mediaType: "movie",
+        date,
+        subtitle,
+      };
+    })
+    .filter((item) => item.title)
+    .sort((a, b) => str(a.date).localeCompare(str(b.date)))
+    .slice(0, 6);
+}
+
+export function shapeMediaPipeline(
+  live: Record<string, unknown>,
+  extras: {
+    seerrRequests?: unknown;
+    tdarrNodes?: unknown;
+    plexLibrary?: unknown;
+    tautulliPlays?: unknown;
+    tautulliStreamTypes?: unknown;
+    tautulliUsers?: unknown;
+    tautulliRecent?: unknown;
+    sabHistory?: unknown;
+    sonarrSeries?: unknown;
+    sonarrCalendar?: unknown;
+    radarrMovies?: unknown;
+    radarrCalendar?: unknown;
+    streams?: Array<{ playback?: string; status?: string }>;
+  } = {},
+) {
   const sab = asRecord(live.sabnzbd);
   const sabQueue = asRecord(sab?.queue) ?? sab;
+  const sabHistoryWrap = asRecord(extras.sabHistory);
+  const sabHistory = asRecord(sabHistoryWrap?.history) ?? sabHistoryWrap;
   const tdarr = asRecord(live.tdarr);
   const seerr = asRecord(live.seerr);
   const sonarrRecords = queueRecords(live.sonarr);
@@ -930,13 +1161,44 @@ export function shapeMediaPipeline(live: Record<string, unknown>, extras: { seer
     .map((item) => num(asRecord(item)?.fps ?? asRecord(item)?.FPS))
     .filter((value): value is number => value !== null);
   const fps = fpsValues.length ? round1(fpsValues.reduce((sum, value) => sum + value, 0) / fpsValues.length) : num(tdarr?.fps);
+  const plex =
+    extras.plexLibrary && typeof extras.plexLibrary === "object" && "movies" in (extras.plexLibrary as Row)
+      ? extras.plexLibrary
+      : shapePlexLibrary(extras.plexLibrary ?? live.plex);
+  const sonarrLib = shapeArrLibrary(extras.sonarrSeries, "sonarr");
+  const radarrLib = shapeArrLibrary(extras.radarrMovies, "radarr");
+  const sonarrUpcoming = shapeArrCalendar(extras.sonarrCalendar, "sonarr");
+  const radarrUpcoming = shapeArrCalendar(extras.radarrCalendar, "radarr");
+  const upcoming = [...sonarrUpcoming, ...radarrUpcoming]
+    .sort((a, b) => str(a.date).localeCompare(str(b.date)))
+    .slice(0, 6);
+  const playsByDate = shapeTautulliPlays(extras.tautulliPlays);
+  const streamMix = shapeTautulliStreamMix(extras.tautulliStreamTypes, extras.streams ?? []);
+  const diskspace1 = sabDiskspaceGb(
+    pick(sabQueue, ["diskspace1", "diskspace1_norm", "diskspace"]) ?? pick(sabHistory, ["diskspace1", "diskspace"]),
+  );
   return {
+    plex,
+    tautulli: {
+      playsByDate,
+      streamMix,
+      users: extras.tautulliUsers ?? [],
+      recent: extras.tautulliRecent ?? [],
+    },
+    playbackMix: streamMix,
+    upcoming,
     sabnzbd: {
       status: str(sabQueue?.status, live.sabnzbd ? "ok" : "unconfigured"),
       speed: str(sabQueue?.speed ?? sabQueue?.kbpersec),
       queueCount: num(sabQueue?.noofslots) ?? sabSlots.length,
       remaining: str(sabQueue?.sizeleft ?? sabQueue?.mbleft),
       paused: Boolean(sabQueue?.paused),
+      daySize: sabSizeLabel(pick(sabQueue, ["day_size", "daySize"]) ?? pick(sabHistory, ["day_size", "daySize"])),
+      weekSize: sabSizeLabel(pick(sabQueue, ["week_size", "weekSize"]) ?? pick(sabHistory, ["week_size", "weekSize"])),
+      monthSize: sabSizeLabel(pick(sabQueue, ["month_size", "monthSize"]) ?? pick(sabHistory, ["month_size", "monthSize"])),
+      totalSize: sabSizeLabel(pick(sabQueue, ["total_size", "totalSize"]) ?? pick(sabHistory, ["total_size", "totalSize"])),
+      diskspace1,
+      diskspaceGb: diskspace1,
       downloads: sabSlots.slice(0, 8).map((item) => {
         const row = asRecord(item) ?? {};
         return {
@@ -958,14 +1220,20 @@ export function shapeMediaPipeline(live: Record<string, unknown>, extras: { seer
     seerr: {
       pending: num(seerr?.pending) ?? requests.counts.pending,
       approved: num(seerr?.approved) ?? requests.counts.approved,
-      processing: num(seerr?.processing) ?? 0,
+      processing: num(seerr?.processing) ?? requests.counts.processing,
       available: num(seerr?.available) ?? requests.counts.available,
       total: num(seerr?.total) ?? requests.counts.total,
+      movie: num(seerr?.movie ?? seerr?.movies) ?? requests.counts.movie,
+      tv: num(seerr?.tv ?? seerr?.shows) ?? requests.counts.tv,
       requests: requests.recent,
       pendingRequests: requests.pending,
     },
     sonarr: {
       queueCount: num(asRecord(live.sonarr)?.totalRecords) ?? sonarrRecords.length,
+      seriesCount: sonarrLib.seriesCount,
+      episodeFileCount: sonarrLib.episodeFileCount,
+      sizeOnDiskBytes: sonarrLib.sizeOnDiskBytes,
+      upcoming: sonarrUpcoming,
       items: sonarrRecords.slice(0, 12).map((row) => ({
         title: str(row.title ?? asRecord(row.series)?.title, "Episode"),
         status: str(row.status ?? row.trackedDownloadStatus),
@@ -973,6 +1241,9 @@ export function shapeMediaPipeline(live: Record<string, unknown>, extras: { seer
     },
     radarr: {
       queueCount: num(asRecord(live.radarr)?.totalRecords) ?? radarrRecords.length,
+      movieCount: radarrLib.movieCount,
+      sizeOnDiskBytes: radarrLib.sizeOnDiskBytes,
+      upcoming: radarrUpcoming,
       items: radarrRecords.slice(0, 12).map((row) => ({
         title: str(row.title ?? asRecord(row.movie)?.title, "Movie"),
         status: str(row.status ?? row.trackedDownloadStatus),

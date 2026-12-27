@@ -2,7 +2,7 @@ const COORD_KEYS = new Set(["lat", "lon", "lng", "latitude", "longitude", "geola
 const TEMP_KEYS = new Set(["tempc", "tempcelsius", "celsius", "temp", "temperature", "temp_c", "temp_input"]);
 const LOAD_KEYS = new Set(["load1", "load5", "load15"]);
 const ONE_DECIMAL_RE =
-  /(percent|pct|mbps|kbps|gbps|ms$|jitter|loss|retrans|fps|tb$|gb$|usedtb|totaltb|processing)/i;
+  /(percent|pct|mbps|kbps|gbps|ms$|jitter|loss|retrans|fps|tb$|gb$|usedtb|totaltb|processing|diskspace)/i;
 const INTEGER_KEYS = new Set([
   "queries",
   "blocked",
@@ -14,6 +14,19 @@ const INTEGER_KEYS = new Set([
   "available",
   "processing",
   "total",
+  "movies",
+  "shows",
+  "episodes",
+  "music",
+  "totalitems",
+  "movie",
+  "tv",
+  "seriescount",
+  "episodefilecount",
+  "moviecount",
+  "directplay",
+  "directstream",
+  "transcode",
   "workers",
   "queue",
   "queuecount",

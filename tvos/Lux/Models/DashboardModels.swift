@@ -1012,18 +1012,44 @@ struct SabnzbdInfo: Codable, Hashable {
     var remaining: String
     var paused: Bool
     var downloads: [SabDownload]
+    var daySize: String
+    var weekSize: String
+    var monthSize: String
+    var totalSize: String
+    var diskspace1: Double?
+    var diskspaceGb: Double?
 
     enum CodingKeys: String, CodingKey {
         case status, speed, queueCount, remaining, paused, downloads
+        case daySize, weekSize, monthSize, totalSize, diskspace1, diskspaceGb
     }
 
-    init(status: String = "unconfigured", speed: String = "", queueCount: Int = 0, remaining: String = "", paused: Bool = false, downloads: [SabDownload] = []) {
+    init(
+        status: String = "unconfigured",
+        speed: String = "",
+        queueCount: Int = 0,
+        remaining: String = "",
+        paused: Bool = false,
+        downloads: [SabDownload] = [],
+        daySize: String = "",
+        weekSize: String = "",
+        monthSize: String = "",
+        totalSize: String = "",
+        diskspace1: Double? = nil,
+        diskspaceGb: Double? = nil
+    ) {
         self.status = status
         self.speed = speed
         self.queueCount = queueCount
         self.remaining = remaining
         self.paused = paused
         self.downloads = downloads
+        self.daySize = daySize
+        self.weekSize = weekSize
+        self.monthSize = monthSize
+        self.totalSize = totalSize
+        self.diskspace1 = diskspace1
+        self.diskspaceGb = diskspaceGb ?? diskspace1
     }
 
     init(from decoder: Decoder) throws {
@@ -1034,6 +1060,12 @@ struct SabnzbdInfo: Codable, Hashable {
         remaining = Decode.value(c, .remaining, "")
         paused = Decode.value(c, .paused, false)
         downloads = Decode.value(c, .downloads, [])
+        daySize = Decode.value(c, .daySize, "")
+        weekSize = Decode.value(c, .weekSize, "")
+        monthSize = Decode.value(c, .monthSize, "")
+        totalSize = Decode.value(c, .totalSize, "")
+        diskspace1 = try? c.decodeIfPresent(Double.self, forKey: .diskspace1)
+        diskspaceGb = (try? c.decodeIfPresent(Double.self, forKey: .diskspaceGb)) ?? diskspace1
     }
 }
 
@@ -1073,19 +1105,21 @@ struct SeerrRequest: Codable, Hashable, Identifiable {
     var requestedBy: String
     var status: String
     var requestedAt: String?
+    var createdAt: String?
     var id: String { idValue.isEmpty ? "\(title)-\(requestedBy)" : idValue }
 
     enum CodingKeys: String, CodingKey {
-        case id, title, mediaType, requestedBy, status, requestedAt
+        case id, title, mediaType, requestedBy, status, requestedAt, createdAt
     }
 
-    init(idValue: String, title: String, mediaType: String, requestedBy: String, status: String, requestedAt: String? = nil) {
+    init(idValue: String, title: String, mediaType: String, requestedBy: String, status: String, requestedAt: String? = nil, createdAt: String? = nil) {
         self.idValue = idValue
         self.title = title
         self.mediaType = mediaType
         self.requestedBy = requestedBy
         self.status = status
-        self.requestedAt = requestedAt
+        self.requestedAt = requestedAt ?? createdAt
+        self.createdAt = createdAt ?? requestedAt
     }
 
     init(from decoder: Decoder) throws {
@@ -1100,6 +1134,8 @@ struct SeerrRequest: Codable, Hashable, Identifiable {
         requestedBy = Decode.value(c, .requestedBy, "Unknown")
         status = Decode.value(c, .status, "pending")
         requestedAt = try? c.decodeIfPresent(String.self, forKey: .requestedAt)
+        createdAt = (try? c.decodeIfPresent(String.self, forKey: .createdAt)) ?? requestedAt
+        if requestedAt == nil { requestedAt = createdAt }
     }
 
     func encode(to encoder: Encoder) throws {
@@ -1110,6 +1146,7 @@ struct SeerrRequest: Codable, Hashable, Identifiable {
         try c.encode(requestedBy, forKey: .requestedBy)
         try c.encode(status, forKey: .status)
         try c.encodeIfPresent(requestedAt, forKey: .requestedAt)
+        try c.encodeIfPresent(createdAt, forKey: .createdAt)
     }
 }
 
@@ -1119,19 +1156,23 @@ struct SeerrInfo: Codable, Hashable {
     var processing: Int
     var available: Int
     var total: Int
+    var movie: Int
+    var tv: Int
     var requests: [SeerrRequest]
     var pendingRequests: [SeerrRequest]
 
     enum CodingKeys: String, CodingKey {
-        case pending, approved, processing, available, total, requests, pendingRequests
+        case pending, approved, processing, available, total, movie, tv, requests, pendingRequests
     }
 
-    init(pending: Int = 0, approved: Int = 0, processing: Int = 0, available: Int = 0, total: Int = 0, requests: [SeerrRequest] = [], pendingRequests: [SeerrRequest] = []) {
+    init(pending: Int = 0, approved: Int = 0, processing: Int = 0, available: Int = 0, total: Int = 0, movie: Int = 0, tv: Int = 0, requests: [SeerrRequest] = [], pendingRequests: [SeerrRequest] = []) {
         self.pending = pending
         self.approved = approved
         self.processing = processing
         self.available = available
         self.total = total
+        self.movie = movie
+        self.tv = tv
         self.requests = requests
         self.pendingRequests = pendingRequests
     }
@@ -1143,28 +1184,215 @@ struct SeerrInfo: Codable, Hashable {
         processing = Decode.value(c, .processing, 0)
         available = Decode.value(c, .available, 0)
         total = Decode.value(c, .total, 0)
+        movie = Decode.value(c, .movie, 0)
+        tv = Decode.value(c, .tv, 0)
         requests = Decode.value(c, .requests, [])
         pendingRequests = Decode.value(c, .pendingRequests, requests.filter { $0.status == "pending" })
+    }
+}
+
+struct UpcomingItem: Codable, Hashable, Identifiable {
+    var title: String
+    var mediaType: String
+    var date: String
+    var subtitle: String
+    var id: String { "\(mediaType)-\(title)-\(date)" }
+
+    enum CodingKeys: String, CodingKey {
+        case title, mediaType, date, subtitle
+    }
+
+    init(title: String, mediaType: String = "tv", date: String = "", subtitle: String = "") {
+        self.title = title
+        self.mediaType = mediaType
+        self.date = date
+        self.subtitle = subtitle
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        title = Decode.value(c, .title, "Untitled")
+        mediaType = Decode.value(c, .mediaType, "tv")
+        date = Decode.value(c, .date, "")
+        subtitle = Decode.value(c, .subtitle, "")
     }
 }
 
 struct ArrInfo: Codable, Hashable {
     var queueCount: Int
     var items: [QueueItem]
+    var seriesCount: Int
+    var episodeFileCount: Int
+    var movieCount: Int
+    var sizeOnDiskBytes: Double?
+    var upcoming: [UpcomingItem]
 
     enum CodingKeys: String, CodingKey {
-        case queueCount, items
+        case queueCount, items, seriesCount, episodeFileCount, movieCount, sizeOnDiskBytes, upcoming
     }
 
-    init(queueCount: Int = 0, items: [QueueItem] = []) {
+    init(
+        queueCount: Int = 0,
+        items: [QueueItem] = [],
+        seriesCount: Int = 0,
+        episodeFileCount: Int = 0,
+        movieCount: Int = 0,
+        sizeOnDiskBytes: Double? = nil,
+        upcoming: [UpcomingItem] = []
+    ) {
         self.queueCount = queueCount
         self.items = items
+        self.seriesCount = seriesCount
+        self.episodeFileCount = episodeFileCount
+        self.movieCount = movieCount
+        self.sizeOnDiskBytes = sizeOnDiskBytes
+        self.upcoming = upcoming
     }
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         items = Decode.value(c, .items, [])
         queueCount = Decode.value(c, .queueCount, items.count)
+        seriesCount = Decode.value(c, .seriesCount, 0)
+        episodeFileCount = Decode.value(c, .episodeFileCount, 0)
+        movieCount = Decode.value(c, .movieCount, 0)
+        sizeOnDiskBytes = try? c.decodeIfPresent(Double.self, forKey: .sizeOnDiskBytes)
+        upcoming = Decode.value(c, .upcoming, [])
+    }
+}
+
+struct PlexRecentItem: Codable, Hashable, Identifiable {
+    var title: String
+    var type: String
+    var addedAt: String?
+    var id: String { "\(type)-\(title)-\(addedAt ?? "")" }
+
+    enum CodingKeys: String, CodingKey {
+        case title, type, addedAt
+    }
+
+    init(title: String, type: String = "movie", addedAt: String? = nil) {
+        self.title = title
+        self.type = type
+        self.addedAt = addedAt
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        title = Decode.value(c, .title, "Untitled")
+        type = Decode.value(c, .type, "movie")
+        addedAt = try? c.decodeIfPresent(String.self, forKey: .addedAt)
+    }
+}
+
+struct PlexLibraryInfo: Codable, Hashable {
+    var movies: Int
+    var shows: Int
+    var episodes: Int
+    var music: Int
+    var totalItems: Int
+    var recentlyAdded: [PlexRecentItem]
+
+    enum CodingKeys: String, CodingKey {
+        case movies, shows, episodes, music, totalItems, recentlyAdded
+    }
+
+    init(movies: Int = 0, shows: Int = 0, episodes: Int = 0, music: Int = 0, totalItems: Int = 0, recentlyAdded: [PlexRecentItem] = []) {
+        self.movies = movies
+        self.shows = shows
+        self.episodes = episodes
+        self.music = music
+        self.totalItems = totalItems
+        self.recentlyAdded = recentlyAdded
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        movies = Decode.value(c, .movies, 0)
+        shows = Decode.value(c, .shows, 0)
+        episodes = Decode.value(c, .episodes, 0)
+        music = Decode.value(c, .music, 0)
+        totalItems = Decode.value(c, .totalItems, movies + shows + episodes + music)
+        recentlyAdded = Decode.value(c, .recentlyAdded, [])
+    }
+}
+
+struct PlayDay: Codable, Hashable, Identifiable {
+    var date: String
+    var movies: Int
+    var tv: Int
+    var total: Int
+    var id: String { date }
+
+    enum CodingKeys: String, CodingKey {
+        case date, movies, tv, total
+    }
+
+    init(date: String, movies: Int = 0, tv: Int = 0, total: Int = 0) {
+        self.date = date
+        self.movies = movies
+        self.tv = tv
+        self.total = total == 0 ? movies + tv : total
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        date = Decode.value(c, .date, "")
+        movies = Decode.value(c, .movies, 0)
+        tv = Decode.value(c, .tv, 0)
+        total = Decode.value(c, .total, movies + tv)
+    }
+}
+
+struct StreamMix: Codable, Hashable {
+    var directPlay: Int
+    var directStream: Int
+    var transcode: Int
+    var total: Int
+
+    enum CodingKeys: String, CodingKey {
+        case directPlay, directStream, transcode, total
+    }
+
+    init(directPlay: Int = 0, directStream: Int = 0, transcode: Int = 0, total: Int = 0) {
+        self.directPlay = directPlay
+        self.directStream = directStream
+        self.transcode = transcode
+        self.total = total == 0 ? directPlay + directStream + transcode : total
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        directPlay = Decode.value(c, .directPlay, 0)
+        directStream = Decode.value(c, .directStream, 0)
+        transcode = Decode.value(c, .transcode, 0)
+        total = Decode.value(c, .total, directPlay + directStream + transcode)
+    }
+}
+
+struct TautulliMediaInfo: Codable, Hashable {
+    var playsByDate: [PlayDay]
+    var streamMix: StreamMix
+    var users: [PlexUserStat]
+    var recent: [StreamItem]
+
+    enum CodingKeys: String, CodingKey {
+        case playsByDate, streamMix, users, recent
+    }
+
+    init(playsByDate: [PlayDay] = [], streamMix: StreamMix = StreamMix(), users: [PlexUserStat] = [], recent: [StreamItem] = []) {
+        self.playsByDate = playsByDate
+        self.streamMix = streamMix
+        self.users = users
+        self.recent = recent
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        playsByDate = Decode.value(c, .playsByDate, [])
+        streamMix = Decode.value(c, .streamMix, StreamMix())
+        users = Decode.value(c, .users, [])
+        recent = Decode.value(c, .recent, [])
     }
 }
 
@@ -1174,17 +1402,35 @@ struct MediaPipeline: Codable, Hashable {
     var seerr: SeerrInfo
     var sonarr: ArrInfo
     var radarr: ArrInfo
+    var plex: PlexLibraryInfo
+    var tautulli: TautulliMediaInfo
+    var playbackMix: StreamMix
+    var upcoming: [UpcomingItem]
 
     enum CodingKeys: String, CodingKey {
-        case sabnzbd, tdarr, seerr, sonarr, radarr
+        case sabnzbd, tdarr, seerr, sonarr, radarr, plex, tautulli, playbackMix, upcoming
     }
 
-    init(sabnzbd: SabnzbdInfo = SabnzbdInfo(), tdarr: TdarrInfo = TdarrInfo(), seerr: SeerrInfo = SeerrInfo(), sonarr: ArrInfo = ArrInfo(), radarr: ArrInfo = ArrInfo()) {
+    init(
+        sabnzbd: SabnzbdInfo = SabnzbdInfo(),
+        tdarr: TdarrInfo = TdarrInfo(),
+        seerr: SeerrInfo = SeerrInfo(),
+        sonarr: ArrInfo = ArrInfo(),
+        radarr: ArrInfo = ArrInfo(),
+        plex: PlexLibraryInfo = PlexLibraryInfo(),
+        tautulli: TautulliMediaInfo = TautulliMediaInfo(),
+        playbackMix: StreamMix = StreamMix(),
+        upcoming: [UpcomingItem] = []
+    ) {
         self.sabnzbd = sabnzbd
         self.tdarr = tdarr
         self.seerr = seerr
         self.sonarr = sonarr
         self.radarr = radarr
+        self.plex = plex
+        self.tautulli = tautulli
+        self.playbackMix = playbackMix.total == 0 ? tautulli.streamMix : playbackMix
+        self.upcoming = upcoming
     }
 
     init(from decoder: Decoder) throws {
@@ -1194,6 +1440,10 @@ struct MediaPipeline: Codable, Hashable {
         seerr = Decode.value(c, .seerr, SeerrInfo())
         sonarr = Decode.value(c, .sonarr, ArrInfo())
         radarr = Decode.value(c, .radarr, ArrInfo())
+        plex = Decode.value(c, .plex, PlexLibraryInfo())
+        tautulli = Decode.value(c, .tautulli, TautulliMediaInfo())
+        playbackMix = Decode.value(c, .playbackMix, tautulli.streamMix)
+        upcoming = Decode.value(c, .upcoming, sonarr.upcoming + radarr.upcoming)
     }
 }
 
