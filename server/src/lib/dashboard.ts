@@ -1263,6 +1263,7 @@ export function shapePlexLibrary(
     episodes,
     music,
     totalItems: movies + shows + episodes + music,
+    sections: dirs.length,
     recentlyAdded,
   };
 }

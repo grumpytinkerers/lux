@@ -52,6 +52,7 @@ describe("media collector shaping", () => {
     expect(shaped.episodes).toBe(1840);
     expect(shaped.music).toBe(54);
     expect(shaped.totalItems).toBe(2392);
+    expect(shaped.sections).toBe(3);
     expect(shaped.recentlyAdded).toHaveLength(2);
     expect(shaped.recentlyAdded[0]?.title).toBe("Arrival");
     expect(shaped.recentlyAdded[0]?.type).toBe("movie");
@@ -329,8 +330,14 @@ describe("media collector live extras", () => {
     setFetch(async (input) => {
       const url = String(input);
       seen.push(url);
-      if (url.includes("/library/sections/2/all")) {
+      if (url.includes("/library/sections/1/all") && !url.includes("type=4")) {
+        return jsonResponse({ MediaContainer: { totalSize: 412, size: 0 } });
+      }
+      if (url.includes("/library/sections/2/all") && url.includes("type=4")) {
         return jsonResponse({ MediaContainer: { totalSize: 1840, size: 0 } });
+      }
+      if (url.includes("/library/sections/2/all")) {
+        return jsonResponse({ MediaContainer: { totalSize: 86, size: 0 } });
       }
       if (url.includes("/library/sections")) {
         return jsonResponse({
@@ -496,6 +503,7 @@ describe("media collector live extras", () => {
     expect(dash.media.plex.movies).toBe(412);
     expect(dash.media.plex.shows).toBe(86);
     expect(dash.media.plex.episodes).toBe(1840);
+    expect((dash.media.plex as { sections?: number }).sections).toBe(2);
     expect(dash.media.plex.recentlyAdded[0]?.title).toBe("Arrival");
     expect(dash.media.dailyPlays).toHaveLength(14);
     expect(dash.media.dailyPlays.some((day) => day.total > 0)).toBe(true);
@@ -517,5 +525,70 @@ describe("media collector live extras", () => {
     expect(dash.media.sabnzbd.weekSize).toBe("96.5 GB");
     expect(dash.media.sabnzbd.diskspace1).toBe(842.4);
     expect(dash.media.upcoming.length).toBeGreaterThan(0);
+  });
+
+  it("reads Plex library counts from section totalSize when Directory entries omit count", async () => {
+    updateSource("plex", { fields: { token: "plex-token" } });
+
+    const seen: string[] = [];
+    setFetch(async (input) => {
+      const url = String(input);
+      seen.push(url);
+      if (url.includes("/library/sections/1/all")) {
+        return jsonResponse({ MediaContainer: { totalSize: 721, size: 0 } });
+      }
+      if (url.includes("/library/sections/2/all") && url.includes("type=4")) {
+        return jsonResponse({ MediaContainer: { totalSize: 10845, size: 0 } });
+      }
+      if (url.includes("/library/sections/2/all")) {
+        return jsonResponse({ MediaContainer: { totalSize: 299, size: 0 } });
+      }
+      if (url.includes("/library/sections/3/all")) {
+        return jsonResponse({ MediaContainer: { size: 54 } });
+      }
+      if (url.includes("/library/sections")) {
+        return jsonResponse({
+          MediaContainer: {
+            Directory: [
+              { key: "1", type: "movie", title: "Movies" },
+              { key: "2", type: "show", title: "Shows" },
+              { key: "3", type: "artist", title: "Music" },
+            ],
+          },
+        });
+      }
+      if (url.includes("/library/recentlyAdded")) {
+        return jsonResponse({ MediaContainer: { Metadata: [] } });
+      }
+      if (url.includes("/status/sessions")) {
+        return jsonResponse({ MediaContainer: { size: 0 } });
+      }
+      return jsonResponse({ error: "down" }, 503);
+    });
+
+    const snap = await collectSnapshot();
+    const plex = (snap.dashboard as {
+      media: {
+        plex: {
+          movies: number;
+          shows: number;
+          episodes: number;
+          music: number;
+          totalItems: number;
+          sections: number;
+        };
+      };
+    }).media.plex;
+
+    expect(seen.some((url) => url.includes("/library/sections/1/all") && !url.includes("type=4"))).toBe(true);
+    expect(seen.some((url) => url.includes("/library/sections/2/all") && !url.includes("type=4"))).toBe(true);
+    expect(seen.some((url) => url.includes("/library/sections/2/all") && url.includes("type=4"))).toBe(true);
+    expect(seen.some((url) => url.includes("/library/sections/3/all") && !url.includes("type=4"))).toBe(true);
+    expect(plex.movies).toBe(721);
+    expect(plex.shows).toBe(299);
+    expect(plex.episodes).toBe(10845);
+    expect(plex.music).toBe(54);
+    expect(plex.totalItems).toBe(11919);
+    expect(plex.sections).toBe(3);
   });
 });

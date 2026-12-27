@@ -390,10 +390,38 @@ function calendarWindow(): { start: string; end: string } {
   return { start: start.toISOString().slice(0, 10), end: end.toISOString().slice(0, 10) };
 }
 
+function plexLibraryDirs(sections: unknown): Record<string, unknown>[] {
+  return asArray(asRecord(asRecord(sections)?.MediaContainer)?.Directory ?? asRecord(sections)?.Directory).map(
+    (item) => asRecord(item) ?? {},
+  );
+}
+
+function plexContainerTotal(data: unknown): number | null {
+  if (!data) return null;
+  const container = asRecord(asRecord(data)?.MediaContainer) ?? asRecord(data);
+  const total = Number(container?.totalSize ?? container?.size);
+  return Number.isFinite(total) ? total : null;
+}
+
+function applyPlexSectionCounts(sections: unknown, itemCounts: Record<string, number>): unknown {
+  const wrap = asRecord(sections);
+  if (!wrap) return sections;
+  const nested = asRecord(wrap.MediaContainer);
+  const container = nested ?? wrap;
+  const dirs = asArray(container.Directory).map((item) => {
+    const dir = { ...(asRecord(item) ?? {}) };
+    const key = str(dir.key ?? dir.uuid);
+    if (key && Number.isFinite(itemCounts[key])) dir.count = itemCounts[key];
+    return dir;
+  });
+  if (nested) return { ...wrap, MediaContainer: { ...nested, Directory: dirs } };
+  return { ...wrap, Directory: dirs };
+}
+
 async function collectPlexLibrary() {
   const stored = loadSettings().sources.plex;
   if (!stored?.enabled || !sourceConfigured("plex")) {
-    return shapePlexLibrary(null);
+    return { ...shapePlexLibrary(null), sections: 0 };
   }
   const [sections, recentlyAdded] = await Promise.all([
     extraJson("plex", plexTokenPath("/library/sections")),
@@ -402,11 +430,27 @@ async function collectPlexLibrary() {
       plexTokenPath("/library/recentlyAdded", { "X-Plex-Container-Start": "0", "X-Plex-Container-Size": "6" }),
     ),
   ]);
-  const dirs = asArray(asRecord(asRecord(sections)?.MediaContainer)?.Directory ?? asRecord(sections)?.Directory);
+  const dirs = plexLibraryDirs(sections);
   const episodeCounts: Record<string, number> = {};
-  await Promise.all(
-    dirs
-      .map((item) => asRecord(item) ?? {})
+  const itemCounts: Record<string, number> = {};
+  const countedTypes = new Set(["movie", "show", "artist"]);
+  await Promise.all([
+    ...dirs
+      .filter((dir) => countedTypes.has(str(dir.type).toLowerCase()))
+      .map(async (dir) => {
+        const key = str(dir.key ?? dir.uuid);
+        if (!key) return;
+        const data = await extraJson(
+          "plex",
+          plexTokenPath(`/library/sections/${encodeURIComponent(key)}/all`, {
+            "X-Plex-Container-Start": "0",
+            "X-Plex-Container-Size": "0",
+          }),
+        );
+        const total = plexContainerTotal(data);
+        if (total !== null) itemCounts[key] = total;
+      }),
+    ...dirs
       .filter((dir) => str(dir.type).toLowerCase() === "show")
       .slice(0, 8)
       .map(async (dir) => {
@@ -420,12 +464,12 @@ async function collectPlexLibrary() {
             "X-Plex-Container-Size": "0",
           }),
         );
-        const container = asRecord(asRecord(data)?.MediaContainer) ?? asRecord(data);
-        const total = Number(container?.totalSize ?? container?.size);
-        if (Number.isFinite(total)) episodeCounts[key] = total;
+        const total = plexContainerTotal(data);
+        if (total !== null) episodeCounts[key] = total;
       }),
-  );
-  return shapePlexLibrary(sections, { episodeCounts, recentlyAdded });
+  ]);
+  const shaped = shapePlexLibrary(applyPlexSectionCounts(sections, itemCounts), { episodeCounts, recentlyAdded });
+  return { ...shaped, sections: dirs.length };
 }
 
 function shapeContainers(live: unknown, statsById: Record<string, unknown>, measurements: Record<string, Record<string, unknown>[]>) {
