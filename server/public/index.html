@@ -1,0 +1,89 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Lux</title>
+    <link rel="stylesheet" href="/styles.css" />
+  </head>
+  <body>
+    <div id="app">
+      <header class="top">
+        <div class="brand">
+          <span class="logo">Lux</span>
+          <span class="sub">Homelab collector</span>
+        </div>
+        <nav class="tabs" id="tabs" hidden>
+          <button data-tab="dashboard" class="tab active">Dashboard Preview</button>
+          <button data-tab="settings" class="tab">Settings</button>
+          <button data-tab="account" class="tab">Account</button>
+        </nav>
+        <button id="logout" class="ghost" hidden>Sign out</button>
+      </header>
+
+      <div id="banner" class="banner" hidden>
+        Default password is still in use. Change it on the Account tab.
+      </div>
+
+      <main>
+        <section id="login-view" class="panel login" hidden>
+          <h1>Sign in</h1>
+          <p class="muted">Settings and account changes require a session.</p>
+          <form id="login-form">
+            <label>Username <input name="username" autocomplete="username" required /></label>
+            <label>Password <input name="password" type="password" autocomplete="current-password" required /></label>
+            <p id="login-error" class="error" hidden></p>
+            <button type="submit">Sign in</button>
+          </form>
+        </section>
+
+        <section id="dashboard-view" class="panel">
+          <div class="panel-head">
+            <h1>Dashboard Preview</h1>
+            <p class="muted">Read-only snapshot for the Apple TV app. WAN and VPN addresses stay blurred until hovered.</p>
+          </div>
+          <div id="dash-status" class="muted">Loading snapshot...</div>
+          <div id="dash-grid" class="grid"></div>
+        </section>
+
+        <section id="settings-view" class="panel" hidden>
+          <div class="panel-head">
+            <h1>Settings</h1>
+            <p class="muted">Hosts, credentials, poll intervals, and cache TTL. Saved secrets stay masked.</p>
+          </div>
+          <form id="global-form" class="card inline">
+            <label>Cache TTL (seconds) <input name="cacheTtlSeconds" type="number" min="5" max="3600" /></label>
+            <label>Influx window <input name="influxWindow" /></label>
+            <button type="submit">Save cache</button>
+          </form>
+          <div id="sources"></div>
+        </section>
+
+        <section id="account-view" class="panel" hidden>
+          <div class="panel-head">
+            <h1>Account</h1>
+            <p class="muted">Change the username or password, and optionally require a read-only API token for /api/v1.</p>
+          </div>
+          <form id="account-form" class="card">
+            <label>Username <input name="username" required /></label>
+            <label>Current password <input name="currentPassword" type="password" required /></label>
+            <label>New password <input name="password" type="password" minlength="8" placeholder="Leave blank to keep" /></label>
+            <p id="account-msg" class="muted"></p>
+            <button type="submit">Update account</button>
+          </form>
+          <div class="card">
+            <h2>Read-only API token</h2>
+            <p class="muted">When set, /api/v1 requires Authorization Bearer or X-API-Key. The signed-in preview still works.</p>
+            <p id="token-state" class="muted"></p>
+            <p id="token-once" class="token" hidden></p>
+            <div class="row">
+              <button type="button" id="token-generate">Generate token</button>
+              <button type="button" id="token-clear" class="ghost">Clear token</button>
+            </div>
+          </div>
+        </section>
+      </main>
+    </div>
+    <script src="/app.js"></script>
+  </body>
+</html>

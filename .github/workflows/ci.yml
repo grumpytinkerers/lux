@@ -1,0 +1,58 @@
+name: ci
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: [self-hosted, loki]
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install and typecheck
+        run: |
+          set -euo pipefail
+          npm ci --prefix server
+          npm run typecheck
+
+      - name: Unit tests
+        run: |
+          set -euo pipefail
+          npm test
+
+      - name: Backend build
+        run: |
+          set -euo pipefail
+          npm run build
+
+      - name: Docker build and health smoke
+        run: |
+          set -euo pipefail
+          docker build -t lux-ci:test .
+          name="lux-ci-$$"
+          docker create --name "$name" \
+            -e COOKIE_SECURE=false \
+            lux-ci:test
+          docker start "$name"
+          ok=0
+          for i in $(seq 1 30); do
+            if docker exec "$name" node -e 'fetch("http://127.0.0.1:8080/healthz").then(r=>{if(!r.ok)process.exit(1)}).catch(()=>process.exit(1))'; then
+              ok=1
+              break
+            fi
+            sleep 1
+          done
+          docker logs "$name" || true
+          docker rm -f "$name" >/dev/null
+          test "$ok" -eq 1

@@ -1,0 +1,14 @@
+{
+  "name": "lux",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Homelab data collector and settings UI for the Lux Apple TV app",
+  "license": "MIT",
+  "scripts": {
+    "typecheck": "npm run typecheck --prefix server",
+    "test": "npm run test --prefix server && npm run test:emoji",
+    "test:emoji": "node scripts/check-no-emoji.mjs",
+    "build": "npm run build --prefix server",
+    "start": "npm run start --prefix server"
+  }
+}
