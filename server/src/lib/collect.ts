@@ -101,15 +101,17 @@ async function collectInflux(): Promise<{ status: SourceStatus; measurements: Re
   const measurements: Record<string, Record<string, unknown>[]> = {};
   let anyOk = false;
   let lastError = "";
-  for (const name of names) {
-    try {
-      measurements[name] = await queryInflux(name);
-      anyOk = true;
-    } catch (err) {
-      measurements[name] = [];
-      lastError = err instanceof Error ? err.message : "query failed";
-    }
-  }
+  await Promise.all(
+    names.map(async (name) => {
+      try {
+        measurements[name] = await queryInflux(name);
+        anyOk = true;
+      } catch (err) {
+        measurements[name] = [];
+        lastError = err instanceof Error ? err.message : "query failed";
+      }
+    }),
+  );
   if (!anyOk) {
     return {
       status: { ...base, status: lastError.includes("unconfigured") ? "unconfigured" : "unreachable", message: lastError },
