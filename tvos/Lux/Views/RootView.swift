@@ -151,7 +151,7 @@ struct TopBarView: View {
             }
         }
         .buttonStyle(TopBarTabStyle(selected: section == item))
-        .focused(focusedTab, equals: item)
+        .focused($focusedTab, equals: item)
     }
 
     private var statusCluster: some View {
