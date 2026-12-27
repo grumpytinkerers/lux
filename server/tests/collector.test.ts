@@ -176,7 +176,7 @@ describe("collector and api shaping", () => {
     expect((snap.dashboard as { sources: Record<string, unknown> }).sources.influxdb).toBeTruthy();
 
     const dash = snap.dashboard as {
-      wan: { ip: string; rxHistory: unknown[] };
+      wan: { ip: string; rxHistory: Array<{ value: number }>; rxBps: number };
       speedtest: { downloadMbps: number; sparkline: unknown[] };
       adguard: { blockPercent: number; topBlockedDomain: string };
       storage: { device: string; raidState: string; temps: Array<{ celsius: number }> };
@@ -186,6 +186,8 @@ describe("collector and api shaping", () => {
     };
     expect(dash.wan.ip).toBe("203.0.113.10");
     expect(dash.wan.rxHistory.length).toBeGreaterThan(0);
+    expect(dash.wan.rxHistory[0]?.value).toBeGreaterThanOrEqual(0);
+    expect(dash.wan.rxBps).toBeGreaterThan(0);
     expect(dash.speedtest.downloadMbps).toBe(1000);
     expect(dash.speedtest.sparkline.length).toBeGreaterThan(0);
     expect(dash.adguard.blockPercent).toBe(20);
@@ -220,16 +222,28 @@ describe("collector and api shaping", () => {
           return jsonResponse([{ time: "2026-12-27T11:00:00Z", host: "odin", container_name: "plex", usage: 2000, limit: 8000, usage_percent: 25 }]);
         }
         if (q.includes("FROM docker_container_net")) {
-          return jsonResponse([{ time: "2026-12-27T11:00:00Z", host: "odin", container_name: "plex", rx_bytes: 9000, tx_bytes: 3000 }]);
+          return jsonResponse([
+            { time: "2026-12-27T11:00:10Z", host: "odin", container_name: "plex", rx_bytes: 9000, tx_bytes: 3000 },
+            { time: "2026-12-27T11:00:00Z", host: "odin", container_name: "plex", rx_bytes: 4000, tx_bytes: 1000 },
+          ]);
         }
         if (q.includes("FROM docker_container_blkio")) {
-          return jsonResponse([{
-            time: "2026-12-27T11:00:00Z",
-            host: "odin",
-            container_name: "plex",
-            io_service_bytes_recursive_read: 4000,
-            io_service_bytes_recursive_write: 1500,
-          }]);
+          return jsonResponse([
+            {
+              time: "2026-12-27T11:00:10Z",
+              host: "odin",
+              container_name: "plex",
+              io_service_bytes_recursive_read: 4000,
+              io_service_bytes_recursive_write: 1500,
+            },
+            {
+              time: "2026-12-27T11:00:00Z",
+              host: "odin",
+              container_name: "plex",
+              io_service_bytes_recursive_read: 2000,
+              io_service_bytes_recursive_write: 500,
+            },
+          ]);
         }
         if (q.includes("FROM cpu")) {
           return jsonResponse([
@@ -375,10 +389,11 @@ describe("collector and api shaping", () => {
         coreCount: number;
         cpu: { sysPct: number; cores: Array<{ id: string; totalPct: number }> };
         mem: { freeBytes: number; cachedBytes: number; usedPct: number };
-        network: { rxBps: number; retransPct: number; tcpActive: number };
+        network: { rxBps: number; retransPct: number; tcpActive: number; rxHistory: Array<{ value: number }> };
         diskIo: { readBps: number; writeTotalBytes: number };
+        rxHistory: Array<{ value: number }>;
       }>;
-      containers: { items: Array<{ name: string; cpuPct: number; memUsedBytes: number; netRxBytes: number; blockWriteBytes: number; health: string }> };
+      containers: { items: Array<{ name: string; cpuPct: number; memUsedBytes: number; netRxBytes: number; blockWriteBytes: number; netRxBps: number; blockWriteBps: number; health: string }> };
       lanClients: Array<{ hostname: string; group: string; band: string; rxBps: number }>;
       adguard: { blockRatePct: number; hourlyQueries: number[]; topQueriedDomains: Array<{ name: string }> };
       speedtest: { downloadMbps: number; jitterMs: number; lossPct: number; server: string };
@@ -398,6 +413,8 @@ describe("collector and api shaping", () => {
     expect(odin?.network.rxBps).toBe(100);
     expect(odin?.network.retransPct).toBe(0.5);
     expect(odin?.network.tcpActive).toBe(12);
+    expect(odin?.network.rxHistory[0]?.value).toBe(100);
+    expect(odin?.rxHistory[0]?.value).toBe(100);
     expect(odin?.diskIo.readBps).toBe(100);
     expect(odin?.diskIo.writeTotalBytes).toBe(1000);
     expect(dash.containers.items[0]?.name).toBe("plex");
@@ -405,6 +422,8 @@ describe("collector and api shaping", () => {
     expect(dash.containers.items[0]?.memUsedBytes).toBe(2000);
     expect(dash.containers.items[0]?.netRxBytes).toBe(9000);
     expect(dash.containers.items[0]?.blockWriteBytes).toBe(1500);
+    expect(dash.containers.items[0]?.netRxBps).toBe(500);
+    expect(dash.containers.items[0]?.blockWriteBps).toBe(100);
     expect(dash.lanClients[0]?.hostname).toBe("appletv");
     expect(dash.lanClients[0]?.group).toBe("lan");
     expect(dash.lanClients[0]?.band).toBe("5ghz");

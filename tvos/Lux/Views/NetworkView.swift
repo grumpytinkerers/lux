@@ -11,12 +11,18 @@ struct NetworkSectionView: View {
                     .foregroundStyle(LuxTheme.text)
                 Spacer()
                 IpPill(title: "WAN", value: store.payload.wan.ip)
-                IpPill(title: "VPN", value: store.payload.vpn.ip)
+                HStack(spacing: 8) {
+                    IpPill(title: "VPN", value: store.payload.vpn.ip)
+                    StatusPill(
+                        text: store.payload.vpn.healthy ? store.payload.vpn.state : (store.payload.vpn.state.isEmpty ? "down" : store.payload.vpn.state),
+                        tint: store.payload.vpn.healthy ? LuxTheme.mint : LuxTheme.bad
+                    )
+                }
             }
             GeometryReader { geo in
                 let gap: CGFloat = 12
-                let topH = geo.size.height * 0.22
-                let midH = geo.size.height * 0.38
+                let topH = geo.size.height * 0.28
+                let midH = geo.size.height * 0.34
                 let botH = geo.size.height - topH - midH - gap * 2
                 VStack(spacing: gap) {
                     HStack(spacing: gap) {
@@ -26,40 +32,59 @@ struct NetworkSectionView: View {
                     HStack(spacing: gap) {
                         SectionCard(title: "Speedtest") {
                             AreaTrendChart(
-                                title: "Download / Upload",
+                                title: "",
                                 metric: "\(LuxFormat.mbps(store.payload.speedtest.downloadMbps))  \(LuxFormat.mbps(store.payload.speedtest.uploadMbps))",
                                 points: speedPoints,
                                 secondary: uploadPoints,
                                 tint: LuxTheme.download,
-                                secondaryTint: LuxTheme.upload
+                                secondaryTint: LuxTheme.upload,
+                                primaryName: "Download",
+                                secondaryName: "Upload",
+                                zeroBased: true
                             )
                         }
                         .frame(width: (geo.size.width - gap) / 2, height: midH)
                         SectionCard(title: "Latency") {
                             AreaTrendChart(
-                                title: "Ping / Jitter",
+                                title: "",
                                 metric: "\(LuxFormat.ping(store.payload.speedtest.pingMs))  \(LuxFormat.ping(store.payload.speedtest.jitterMs))",
                                 alert: (store.payload.speedtest.pingMs ?? 0) > 40 ? "High" : nil,
                                 warning: (store.payload.speedtest.pingMs ?? 0) > 40,
                                 points: pingPoints,
                                 secondary: jitterPoints,
                                 tint: LuxTheme.magenta,
-                                secondaryTint: LuxTheme.violet
+                                secondaryTint: LuxTheme.violet,
+                                primaryName: "Ping",
+                                secondaryName: "Jitter",
+                                zeroBased: true
                             )
                         }
                         .frame(width: (geo.size.width - gap) / 2, height: midH)
                     }
                     HStack(spacing: gap) {
-                        SectionCard(title: "AdGuard domains") {
-                            HorizontalBreakdownChart(title: "Top blocked", rows: domainRows)
+                        SectionCard(title: "AdGuard") {
+                            HStack(alignment: .top, spacing: 16) {
+                                DonutGauge(percent: store.payload.adguard.blockPercent, tint: LuxTheme.magenta, size: 108)
+                                VStack(alignment: .leading, spacing: 8) {
+                                    MetricColumn(title: "Queries", value: LuxFormat.grouped(store.payload.adguard.queries), color: LuxTheme.text, valueSize: 18)
+                                    MetricColumn(title: "Blocked", value: LuxFormat.grouped(store.payload.adguard.blocked), color: LuxTheme.magenta, valueSize: 18)
+                                    MetricColumn(title: "Allowed", value: LuxFormat.grouped(store.payload.adguard.allowed), color: LuxTheme.mint, valueSize: 18)
+                                    MetricColumn(title: "Avg", value: LuxFormat.ping(store.payload.adguard.avgProcessingMs), color: LuxTheme.muted, valueSize: 16)
+                                }
+                                HorizontalBreakdownChart(title: "", rows: domainRows, emptyLabel: "No blocked domains")
+                            }
                         }
                         .frame(width: (geo.size.width - gap) / 2, height: botH)
                         SectionCard(title: "DNS volume") {
                             VerticalUsageChart(
-                                title: "Hourly queries",
+                                title: "",
                                 rangeLabel: "24h",
                                 points: hourlyPoints,
-                                tint: LuxTheme.mint
+                                secondary: blockedPoints,
+                                tint: LuxTheme.mint,
+                                secondaryTint: LuxTheme.magenta,
+                                primaryName: "Queries",
+                                secondaryName: "Blocked"
                             )
                         }
                         .frame(width: (geo.size.width - gap) / 2, height: botH)
@@ -70,38 +95,55 @@ struct NetworkSectionView: View {
     }
 
     private var liveCard: some View {
-        SectionCard(title: "Live WAN and Sleipnir") {
-            HStack(spacing: 22) {
-                MetricColumn(title: "Download", value: LuxFormat.bps(store.payload.wan.rxBps), color: LuxTheme.download, valueSize: 22)
-                MetricColumn(title: "Upload", value: LuxFormat.bps(store.payload.wan.txBps), color: LuxTheme.upload, valueSize: 22)
-                MetricColumn(title: "Speed down", value: LuxFormat.mbps(store.payload.speedtest.downloadMbps), color: LuxTheme.download, valueSize: 22)
-                MetricColumn(title: "Speed up", value: LuxFormat.mbps(store.payload.speedtest.uploadMbps), color: LuxTheme.upload, valueSize: 22)
-                MetricColumn(title: "Ping", value: LuxFormat.ping(store.payload.speedtest.pingMs), color: LuxTheme.text, valueSize: 22)
-                MetricColumn(title: "Loss", value: LuxFormat.percentFine(store.payload.speedtest.lossPct), color: LuxTheme.warn, valueSize: 22)
+        SectionCard(title: "Live WAN") {
+            VStack(alignment: .leading, spacing: 8) {
+                HStack(spacing: 18) {
+                    MetricColumn(title: "Download", value: LuxFormat.bps(store.payload.wan.rxBps), color: LuxTheme.download, valueSize: 20)
+                    MetricColumn(title: "Upload", value: LuxFormat.bps(store.payload.wan.txBps), color: LuxTheme.upload, valueSize: 20)
+                    MetricColumn(title: "Speed down", value: LuxFormat.mbps(store.payload.speedtest.downloadMbps), color: LuxTheme.download, valueSize: 20)
+                    MetricColumn(title: "Speed up", value: LuxFormat.mbps(store.payload.speedtest.uploadMbps), color: LuxTheme.upload, valueSize: 20)
+                    MetricColumn(title: "Ping", value: LuxFormat.ping(store.payload.speedtest.pingMs), color: LuxTheme.text, valueSize: 20)
+                    MetricColumn(title: "Loss", value: LuxFormat.percentFine(store.payload.speedtest.lossPct), color: LuxTheme.warn, valueSize: 20)
+                }
+                AreaTrendChart(
+                    title: "",
+                    metric: "Mbps",
+                    points: wanRxPoints,
+                    secondary: wanTxPoints,
+                    tint: LuxTheme.download,
+                    secondaryTint: LuxTheme.upload,
+                    primaryName: "Download",
+                    secondaryName: "Upload",
+                    zeroBased: true
+                )
             }
         }
     }
 
     private var devicesCard: some View {
-        SectionCard(title: "Connected Devices  \(store.payload.lanClients.count)") {
-            VStack(alignment: .leading, spacing: 8) {
-                ForEach(store.payload.lanClients.prefix(4)) { client in
-                    HStack {
-                        VStack(alignment: .leading, spacing: 1) {
+        let clients = Array(store.payload.lanClients.prefix(7))
+        let peak = max(clients.map { ($0.rxBps ?? 0) + ($0.txBps ?? 0) }.max() ?? 1, 1)
+        return SectionCard(title: "Connected Devices  \(store.payload.lanClients.count)") {
+            VStack(alignment: .leading, spacing: 7) {
+                ForEach(clients) { client in
+                    VStack(alignment: .leading, spacing: 3) {
+                        HStack {
                             Text(client.hostname)
-                                .font(.system(size: 16, weight: .semibold))
+                                .font(.system(size: 14, weight: .semibold))
                                 .foregroundStyle(LuxTheme.text)
-                            Text("\(client.ip)  \(client.group)")
-                                .font(.system(size: 12))
+                                .lineLimit(1)
+                            Spacer()
+                            Text(client.band.isEmpty ? client.group : client.band)
+                                .font(.system(size: 11, weight: .semibold))
                                 .foregroundStyle(LuxTheme.muted)
+                            Text(LuxFormat.bps(client.rxBps))
+                                .foregroundStyle(LuxTheme.download)
+                            Text(LuxFormat.bps(client.txBps))
+                                .foregroundStyle(LuxTheme.upload)
                         }
-                        Spacer()
-                        Text(LuxFormat.bps(client.rxBps))
-                            .foregroundStyle(LuxTheme.download)
-                        Text(LuxFormat.bps(client.txBps))
-                            .foregroundStyle(LuxTheme.upload)
+                        .font(.system(size: 12, weight: .semibold, design: .monospaced))
+                        UsageBar(percent: (((client.rxBps ?? 0) + (client.txBps ?? 0)) / peak) * 100, tint: LuxTheme.accent)
                     }
-                    .font(.system(size: 13, weight: .semibold, design: .monospaced))
                 }
             }
         }
@@ -124,6 +166,14 @@ struct NetworkSectionView: View {
         return points.contains(where: { $0.value > 0 }) ? points : []
     }
 
+    private var wanRxPoints: [ChartPoint] {
+        ChartSeries.history(Array(store.payload.wan.rxHistory.suffix(24)), prefix: "wan-rx")
+    }
+
+    private var wanTxPoints: [ChartPoint] {
+        ChartSeries.history(Array(store.payload.wan.txHistory.suffix(24)), prefix: "wan-tx")
+    }
+
     private var domainRows: [NamedBar] {
         let palette = [LuxTheme.violet, LuxTheme.accent, LuxTheme.warn, LuxTheme.magenta, LuxTheme.mint]
         return store.payload.adguard.topBlockedDomains.prefix(5).enumerated().map { index, item in
@@ -133,7 +183,13 @@ struct NetworkSectionView: View {
 
     private var hourlyPoints: [ChartPoint] {
         store.payload.adguard.hourlyQueries.enumerated().map { index, value in
-            ChartPoint(id: "hr-\(index)", label: "\(index)", value: value, series: "queries")
+            ChartPoint(id: "hr-\(index)", label: "\(index)", value: value, series: "queries", index: index)
+        }
+    }
+
+    private var blockedPoints: [ChartPoint] {
+        store.payload.adguard.hourlyBlocked.enumerated().map { index, value in
+            ChartPoint(id: "hb-\(index)", label: "\(index)", value: value, series: "blocked", index: index)
         }
     }
 }

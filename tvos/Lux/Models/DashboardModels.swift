@@ -442,11 +442,14 @@ struct HostMem: Codable, Hashable {
     var cachedBytes: Double?
     var totalBytes: Double?
     var usedPct: Double?
+    var swapUsedBytes: Double?
+    var swapTotalBytes: Double?
+    var swapPercent: Double?
     var time: String?
 
     enum CodingKeys: String, CodingKey {
         case usedPercent, used, total, available, freeBytes, usedBytes, cachedBytes, totalBytes
-        case usedPct, time
+        case usedPct, swapUsedBytes, swapTotalBytes, swapPercent, time
     }
 
     init(
@@ -459,6 +462,9 @@ struct HostMem: Codable, Hashable {
         cachedBytes: Double? = nil,
         totalBytes: Double? = nil,
         usedPct: Double? = nil,
+        swapUsedBytes: Double? = nil,
+        swapTotalBytes: Double? = nil,
+        swapPercent: Double? = nil,
         time: String? = nil
     ) {
         self.usedPercent = usedPercent
@@ -470,6 +476,9 @@ struct HostMem: Codable, Hashable {
         self.cachedBytes = cachedBytes
         self.totalBytes = totalBytes
         self.usedPct = usedPct
+        self.swapUsedBytes = swapUsedBytes
+        self.swapTotalBytes = swapTotalBytes
+        self.swapPercent = swapPercent
         self.time = time
     }
 
@@ -484,6 +493,9 @@ struct HostMem: Codable, Hashable {
         cachedBytes = try? c.decodeIfPresent(Double.self, forKey: .cachedBytes)
         totalBytes = (try? c.decodeIfPresent(Double.self, forKey: .totalBytes)) ?? total
         usedPct = (try? c.decodeIfPresent(Double.self, forKey: .usedPct)) ?? usedPercent
+        swapUsedBytes = try? c.decodeIfPresent(Double.self, forKey: .swapUsedBytes)
+        swapTotalBytes = try? c.decodeIfPresent(Double.self, forKey: .swapTotalBytes)
+        swapPercent = try? c.decodeIfPresent(Double.self, forKey: .swapPercent)
         time = try? c.decodeIfPresent(String.self, forKey: .time)
     }
 }
@@ -530,10 +542,13 @@ struct HostNetwork: Codable, Hashable {
     var tcpActive: Double?
     var tcpPassive: Double?
     var tcpFails: Double?
+    var rxHistory: [HistoryPoint]
+    var txHistory: [HistoryPoint]
 
     enum CodingKeys: String, CodingKey {
         case interfaceName = "interface"
         case rxBps, txBps, rxTotalBytes, txTotalBytes, retransPct, tcpActive, tcpPassive, tcpFails
+        case rxHistory, txHistory
     }
 
     init(
@@ -545,7 +560,9 @@ struct HostNetwork: Codable, Hashable {
         retransPct: Double? = nil,
         tcpActive: Double? = nil,
         tcpPassive: Double? = nil,
-        tcpFails: Double? = nil
+        tcpFails: Double? = nil,
+        rxHistory: [HistoryPoint] = [],
+        txHistory: [HistoryPoint] = []
     ) {
         self.interfaceName = interfaceName
         self.rxBps = rxBps
@@ -556,6 +573,8 @@ struct HostNetwork: Codable, Hashable {
         self.tcpActive = tcpActive
         self.tcpPassive = tcpPassive
         self.tcpFails = tcpFails
+        self.rxHistory = rxHistory
+        self.txHistory = txHistory
     }
 
     init(from decoder: Decoder) throws {
@@ -569,6 +588,8 @@ struct HostNetwork: Codable, Hashable {
         tcpActive = try? c.decodeIfPresent(Double.self, forKey: .tcpActive)
         tcpPassive = try? c.decodeIfPresent(Double.self, forKey: .tcpPassive)
         tcpFails = try? c.decodeIfPresent(Double.self, forKey: .tcpFails)
+        rxHistory = Decode.value(c, .rxHistory, [])
+        txHistory = Decode.value(c, .txHistory, [])
     }
 }
 
@@ -616,11 +637,18 @@ struct HostInfo: Codable, Hashable, Identifiable {
     var coreCount: Double?
     var cpuHistory: [HistoryPoint]
     var memHistory: [HistoryPoint]
+    var rxHistory: [HistoryPoint]
+    var txHistory: [HistoryPoint]
+    var diskPercent: Double?
+    var diskUsedBytes: Double?
+    var diskTotalBytes: Double?
+    var diskPath: String
     var id: String { host }
 
     enum CodingKeys: String, CodingKey {
         case host, online, cpu, mem, system, network, diskIo, cpuPercent, memPercent, uptimeSeconds
         case load1, load5, load15, tempC, coreCount, cpuHistory, memHistory
+        case rxHistory, txHistory, diskPercent, diskUsedBytes, diskTotalBytes, diskPath
     }
 
     init(
@@ -640,7 +668,13 @@ struct HostInfo: Codable, Hashable, Identifiable {
         tempC: Double? = nil,
         coreCount: Double? = nil,
         cpuHistory: [HistoryPoint] = [],
-        memHistory: [HistoryPoint] = []
+        memHistory: [HistoryPoint] = [],
+        rxHistory: [HistoryPoint] = [],
+        txHistory: [HistoryPoint] = [],
+        diskPercent: Double? = nil,
+        diskUsedBytes: Double? = nil,
+        diskTotalBytes: Double? = nil,
+        diskPath: String = ""
     ) {
         self.host = host
         self.online = online
@@ -659,6 +693,12 @@ struct HostInfo: Codable, Hashable, Identifiable {
         self.coreCount = coreCount
         self.cpuHistory = cpuHistory
         self.memHistory = memHistory
+        self.rxHistory = rxHistory.isEmpty ? (network?.rxHistory ?? []) : rxHistory
+        self.txHistory = txHistory.isEmpty ? (network?.txHistory ?? []) : txHistory
+        self.diskPercent = diskPercent
+        self.diskUsedBytes = diskUsedBytes
+        self.diskTotalBytes = diskTotalBytes
+        self.diskPath = diskPath
     }
 
     init(from decoder: Decoder) throws {
@@ -680,6 +720,12 @@ struct HostInfo: Codable, Hashable, Identifiable {
         coreCount = (try? c.decodeIfPresent(Double.self, forKey: .coreCount)) ?? cpu?.coreCount ?? system?.nCpus
         cpuHistory = Decode.value(c, .cpuHistory, [])
         memHistory = Decode.value(c, .memHistory, [])
+        rxHistory = Decode.value(c, .rxHistory, network?.rxHistory ?? [])
+        txHistory = Decode.value(c, .txHistory, network?.txHistory ?? [])
+        diskPercent = try? c.decodeIfPresent(Double.self, forKey: .diskPercent)
+        diskUsedBytes = try? c.decodeIfPresent(Double.self, forKey: .diskUsedBytes)
+        diskTotalBytes = try? c.decodeIfPresent(Double.self, forKey: .diskTotalBytes)
+        diskPath = Decode.value(c, .diskPath, "")
         if !online {
             online = cpu != nil || mem != nil || system != nil
         }
@@ -1340,6 +1386,10 @@ struct ContainerItem: Codable, Hashable, Identifiable {
     var netTxBytes: Double?
     var blockReadBytes: Double?
     var blockWriteBytes: Double?
+    var netRxBps: Double?
+    var netTxBps: Double?
+    var blockReadBps: Double?
+    var blockWriteBps: Double?
     var uptimeSeconds: Double?
     var uptime: Double?
     var id: String { idValue.isEmpty ? name : idValue }
@@ -1347,7 +1397,8 @@ struct ContainerItem: Codable, Hashable, Identifiable {
     enum CodingKeys: String, CodingKey {
         case id, name, names, image, state, status, healthy, health, host
         case cpuPercent, cpuPct, memBytes, memUsedBytes, memLimitBytes, memPercent, memPct
-        case netRxBytes, netTxBytes, blockReadBytes, blockWriteBytes, uptimeSeconds, uptime
+        case netRxBytes, netTxBytes, blockReadBytes, blockWriteBytes
+        case netRxBps, netTxBps, blockReadBps, blockWriteBps, uptimeSeconds, uptime
     }
 
     init(
@@ -1371,6 +1422,10 @@ struct ContainerItem: Codable, Hashable, Identifiable {
         netTxBytes: Double? = nil,
         blockReadBytes: Double? = nil,
         blockWriteBytes: Double? = nil,
+        netRxBps: Double? = nil,
+        netTxBps: Double? = nil,
+        blockReadBps: Double? = nil,
+        blockWriteBps: Double? = nil,
         uptimeSeconds: Double? = nil,
         uptime: Double? = nil
     ) {
@@ -1394,6 +1449,10 @@ struct ContainerItem: Codable, Hashable, Identifiable {
         self.netTxBytes = netTxBytes
         self.blockReadBytes = blockReadBytes
         self.blockWriteBytes = blockWriteBytes
+        self.netRxBps = netRxBps
+        self.netTxBps = netTxBps
+        self.blockReadBps = blockReadBps
+        self.blockWriteBps = blockWriteBps
         self.uptimeSeconds = uptimeSeconds
         self.uptime = uptime ?? uptimeSeconds
     }
@@ -1420,6 +1479,10 @@ struct ContainerItem: Codable, Hashable, Identifiable {
         netTxBytes = try? c.decodeIfPresent(Double.self, forKey: .netTxBytes)
         blockReadBytes = try? c.decodeIfPresent(Double.self, forKey: .blockReadBytes)
         blockWriteBytes = try? c.decodeIfPresent(Double.self, forKey: .blockWriteBytes)
+        netRxBps = try? c.decodeIfPresent(Double.self, forKey: .netRxBps)
+        netTxBps = try? c.decodeIfPresent(Double.self, forKey: .netTxBps)
+        blockReadBps = try? c.decodeIfPresent(Double.self, forKey: .blockReadBps)
+        blockWriteBps = try? c.decodeIfPresent(Double.self, forKey: .blockWriteBps)
         uptimeSeconds = try? c.decodeIfPresent(Double.self, forKey: .uptimeSeconds)
         uptime = (try? c.decodeIfPresent(Double.self, forKey: .uptime)) ?? uptimeSeconds
     }
@@ -1446,6 +1509,10 @@ struct ContainerItem: Codable, Hashable, Identifiable {
         try c.encodeIfPresent(netTxBytes, forKey: .netTxBytes)
         try c.encodeIfPresent(blockReadBytes, forKey: .blockReadBytes)
         try c.encodeIfPresent(blockWriteBytes, forKey: .blockWriteBytes)
+        try c.encodeIfPresent(netRxBps, forKey: .netRxBps)
+        try c.encodeIfPresent(netTxBps, forKey: .netTxBps)
+        try c.encodeIfPresent(blockReadBps, forKey: .blockReadBps)
+        try c.encodeIfPresent(blockWriteBps, forKey: .blockWriteBps)
         try c.encodeIfPresent(uptimeSeconds, forKey: .uptimeSeconds)
         try c.encodeIfPresent(uptime, forKey: .uptime)
     }

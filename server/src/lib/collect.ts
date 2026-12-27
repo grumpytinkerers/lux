@@ -226,6 +226,11 @@ function shapeHosts(measurements: Record<string, Record<string, unknown>[]>) {
     host.diskIo = item.diskIo;
     host.tempC = item.tempC;
     host.coreCount = item.coreCount;
+    host.diskPercent = item.diskPercent;
+    host.diskUsedBytes = item.diskUsedBytes;
+    host.diskTotalBytes = item.diskTotalBytes;
+    host.rxHistory = item.rxHistory;
+    host.txHistory = item.txHistory;
     if (!host.cpu) host.cpu = item.cpu;
     if (!host.mem) host.mem = item.mem;
     if (!host.system) host.system = item.system;
@@ -381,6 +386,10 @@ function shapeContainers(live: unknown, statsById: Record<string, unknown>, meas
       netTxBytes: item.netTxBytes,
       blockReadBytes: item.blockReadBytes,
       blockWriteBytes: item.blockWriteBytes,
+      netRxBps: item.netRxBps,
+      netTxBps: item.netTxBps,
+      blockReadBps: item.blockReadBps,
+      blockWriteBps: item.blockWriteBps,
       uptimeSeconds: item.uptimeSeconds,
       uptime: item.uptime,
     })),

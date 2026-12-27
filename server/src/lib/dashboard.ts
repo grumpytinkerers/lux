@@ -174,15 +174,12 @@ export function shapeWan(
   const row = asRecord(latest);
   const ip = pickIp(row) || str(pick(row, ["ip"]));
   const wanHistory = chronological(historyRows);
-  const rxHistory: Array<{ time: string | null; value: number }> = [];
-  const txHistory: Array<{ time: string | null; value: number }> = [];
-
-  for (const sample of wanHistory) {
-    const rx = num(pick(sample, ["bytes_recv", "bytesRecv", "rx_bytes", "rxBytes", "rx"]));
-    const tx = num(pick(sample, ["bytes_sent", "bytesSent", "tx_bytes", "txBytes", "tx"]));
-    if (rx !== null) rxHistory.push({ time: isoTime(sample.time), value: rx });
-    if (tx !== null) txHistory.push({ time: isoTime(sample.time), value: tx });
-  }
+  let rxHistory = counterRateHistory(wanHistory, ["bytes_recv", "bytesRecv", "rx_bytes", "rxBytes", "rx", "rx_bps", "rxBps"], {
+    asMbps: true,
+  });
+  let txHistory = counterRateHistory(wanHistory, ["bytes_sent", "bytesSent", "tx_bytes", "txBytes", "tx", "tx_bps", "txBps"], {
+    asMbps: true,
+  });
 
   if (rxHistory.length === 0 || txHistory.length === 0) {
     const preferred = netRows.filter((r) => str(r.host).toLowerCase() === "valhal");
@@ -203,14 +200,11 @@ export function shapeWan(
     for (const list of byIface.values()) {
       if (list.length > best.length) best = list;
     }
-    for (let i = 1; i < best.length; i += 1) {
-      const prev = best[i - 1]!;
-      const cur = best[i]!;
-      const dt = Math.max(1, (Date.parse(str(cur.time)) - Date.parse(str(prev.time))) / 1000);
-      const rxDelta = (num(cur.bytes_recv) ?? 0) - (num(prev.bytes_recv) ?? 0);
-      const txDelta = (num(cur.bytes_sent) ?? 0) - (num(prev.bytes_sent) ?? 0);
-      if (rxDelta >= 0) rxHistory.push({ time: isoTime(cur.time), value: round1((rxDelta * 8) / dt / 1_000_000) ?? 0 });
-      if (txDelta >= 0) txHistory.push({ time: isoTime(cur.time), value: round1((txDelta * 8) / dt / 1_000_000) ?? 0 });
+    if (rxHistory.length === 0) {
+      rxHistory = counterRateHistory(best, ["bytes_recv", "bytesRecv", "rx_bytes", "rxBytes"], { asMbps: true });
+    }
+    if (txHistory.length === 0) {
+      txHistory = counterRateHistory(best, ["bytes_sent", "bytesSent", "tx_bytes", "txBytes"], { asMbps: true });
     }
   }
 
@@ -326,9 +320,10 @@ function deltaPerSecond(prev: Row, cur: Row, keys: string[]): number | null {
 }
 
 function latestRows(rows: Row[], keyFn: (row: Row) => string): Row[] {
+  const sorted = [...rows].sort((a, b) => str(b.time).localeCompare(str(a.time)));
   const seen = new Set<string>();
   const out: Row[] = [];
-  for (const row of rows) {
+  for (const row of sorted) {
     const key = keyFn(row);
     if (seen.has(key)) continue;
     seen.add(key);
@@ -382,6 +377,62 @@ function chronologicalHistory(rows: Row[], valueFn: (row: Row) => number | null)
     .slice(-32);
 }
 
+function seriesLooksLikeRates(values: number[]): boolean {
+  if (values.length < 2) return false;
+  let decreases = 0;
+  for (let i = 1; i < values.length; i += 1) {
+    if (values[i]! < values[i - 1]!) decreases += 1;
+  }
+  if (decreases === 0) return false;
+  return Math.max(...values) < 100_000;
+}
+
+function convertCounterRate(delta: number, dt: number, asMbps: boolean): number {
+  const perSecond = delta / dt;
+  const value = asMbps ? (perSecond * 8) / 1_000_000 : perSecond;
+  return Math.max(0, round1(value) ?? 0);
+}
+
+export function counterRateHistory(
+  rows: Row[],
+  keys: string[],
+  options: { asMbps?: boolean; limit?: number } = {},
+): Array<{ time: string | null; value: number }> {
+  const asMbps = Boolean(options.asMbps);
+  const limit = options.limit ?? 32;
+  const sorted = chronological(rows);
+  const samples = sorted
+    .map((row) => ({ time: isoTime(row.time), value: num(pick(row, keys)), row }))
+    .filter((row): row is { time: string | null; value: number; row: Row } => row.value !== null);
+  if (samples.length === 0) return [];
+  const values = samples.map((sample) => sample.value);
+  if (seriesLooksLikeRates(values)) {
+    return samples
+      .map((sample) => ({ time: sample.time, value: Math.max(0, round1(sample.value) ?? 0) }))
+      .slice(-limit);
+  }
+  const history: Array<{ time: string | null; value: number }> = [];
+  for (let i = 1; i < samples.length; i += 1) {
+    const prev = samples[i - 1]!;
+    const cur = samples[i]!;
+    const dt = Math.max(1, (Date.parse(str(cur.row.time)) - Date.parse(str(prev.row.time))) / 1000);
+    const delta = cur.value - prev.value;
+    if (delta < 0) continue;
+    history.push({ time: cur.time, value: convertCounterRate(delta, dt, asMbps) });
+  }
+  return history.slice(-limit);
+}
+
+function preferredHostDisk(disks: Row[]): Row | null {
+  if (!disks.length) return null;
+  return (
+    disks.find((row) => str(row.path) === "/") ??
+    disks.find((row) => /md|raid|storage|tank/i.test(str(row.path ?? row.device))) ??
+    disks[0] ??
+    null
+  );
+}
+
 export function shapeHostTelemetry(measurements: Record<string, Row[]>) {
   const cpuRows = measurements.cpu ?? [];
   const memRows = measurements.mem ?? [];
@@ -429,6 +480,17 @@ export function shapeHostTelemetry(measurements: Record<string, Row[]>) {
     const ifaceRows = hostNet.filter((row) => str(row.interface, "eth0") === iface);
     const netPair = lastPair(ifaceRows);
     const latestNet = latestRows(ifaceRows, () => iface)[0] ?? null;
+    const rxHistory = counterRateHistory(ifaceRows, ["bytes_recv", "bytesRecv", "rx_bytes", "rxBytes"]);
+    const txHistory = counterRateHistory(ifaceRows, ["bytes_sent", "bytesSent", "tx_bytes", "txBytes"]);
+    const hostDisks = diskRows.filter((row) => str(row.host) === host);
+    const primaryDisk = preferredHostDisk(hostDisks);
+    const diskUsed = num(primaryDisk?.used);
+    const diskTotal = num(primaryDisk?.total);
+    const diskPercent = round1(
+      num(primaryDisk?.used_percent) ??
+        num(primaryDisk?.usedPercent) ??
+        (diskUsed !== null && diskTotal ? (diskUsed / diskTotal) * 100 : null),
+    );
     const hostDiskio = diskioRows.filter((row) => str(row.host) === host && !/loop|ram|sr/i.test(str(row.name ?? row.device)));
     const diskLatest = latestRows(hostDiskio, (row) => str(row.name ?? row.device, "disk"));
     const readTotalBytes = diskLatest.reduce((sum, row) => sum + (num(pick(row, ["read_bytes", "readBytes"])) ?? 0), 0);
@@ -448,6 +510,13 @@ export function shapeHostTelemetry(measurements: Record<string, Row[]>) {
     const freeBytes = num(mem?.free) ?? num(mem?.available);
     const cachedBytes = num(mem?.cached) ?? num(mem?.cache);
     const usedPct = round1(num(mem?.used_percent) ?? (usedBytes !== null && totalBytes ? (usedBytes / totalBytes) * 100 : null));
+    const swapUsedBytes = num(mem?.swap_used) ?? num(mem?.swapUsedBytes);
+    const swapTotalBytes = num(mem?.swap_total) ?? num(mem?.swapTotalBytes);
+    const swapPercent = round1(
+      num(mem?.swap_used_percent) ??
+        num(mem?.swapPercent) ??
+        (swapUsedBytes !== null && swapTotalBytes ? (swapUsedBytes / swapTotalBytes) * 100 : null),
+    );
     const coreCount = num(system?.n_cpus) ?? (cores.length || null);
     const retrans = num(netstat?.tcp_retrans_segs);
     const outSegs = num(netstat?.tcp_out_segs);
@@ -473,6 +542,12 @@ export function shapeHostTelemetry(measurements: Record<string, Row[]>) {
         memRows.filter((row) => str(row.host) === host),
         (row) => round1(num(row.used_percent)),
       ),
+      diskPercent,
+      diskUsedBytes: diskUsed,
+      diskTotalBytes: diskTotal,
+      diskPath: str(primaryDisk?.path ?? primaryDisk?.device),
+      rxHistory,
+      txHistory,
       cpu: {
         usagePercent: totalCpu ? cpuTotalPct(totalCpu) : null,
         sysPct: round1(num(totalCpu?.usage_system)),
@@ -499,6 +574,9 @@ export function shapeHostTelemetry(measurements: Record<string, Row[]>) {
         cachedBytes,
         totalBytes,
         usedPct,
+        swapUsedBytes,
+        swapTotalBytes,
+        swapPercent,
         time: mem?.time ?? null,
       },
       system: {
@@ -519,6 +597,8 @@ export function shapeHostTelemetry(measurements: Record<string, Row[]>) {
         tcpActive: num(netstat?.tcp_active_opens ?? netstat?.tcpActive),
         tcpPassive: num(netstat?.tcp_passive_opens ?? netstat?.tcpPassive),
         tcpFails: num(netstat?.tcp_attempt_fails ?? netstat?.tcpFails),
+        rxHistory,
+        txHistory,
       },
       diskIo: {
         readBps: round1(readBps),
@@ -666,7 +746,14 @@ export function shapeStreamItem(item: unknown, recent = false) {
     user: streamUser(row),
     title: streamTitle(row),
     client: streamClient(row),
-    playback: str(row.state ?? row.playbackState ?? asRecord(row.playback)?.type ?? row.transcode_decision, recent ? "stopped" : "playing"),
+    playback: str(
+      row.transcode_decision ??
+        asRecord(row.playback)?.decision ??
+        asRecord(row.playback)?.type ??
+        row.playbackState ??
+        row.state,
+      recent ? "stopped" : "playing",
+    ),
     status: str(row.state ?? row.status ?? row.playbackState ?? asRecord(row.playback)?.type ?? row.transcode_decision, recent ? "stopped" : "playing"),
     bitrateMbps: bitrateMbps(row),
     progressPercent,
@@ -1002,6 +1089,81 @@ export function dockerMem(stats: unknown): { bytes: number | null; percent: numb
   return { bytes, percent };
 }
 
+export function dockerNetTotals(stats: unknown): { rx: number | null; tx: number | null } {
+  const networks = asRecord(asRecord(stats)?.networks);
+  if (!networks) return { rx: null, tx: null };
+  let rx = 0;
+  let tx = 0;
+  let seen = false;
+  for (const value of Object.values(networks)) {
+    const row = asRecord(value);
+    if (!row) continue;
+    const recv = num(row.rx_bytes ?? row.rxBytes);
+    const sent = num(row.tx_bytes ?? row.txBytes);
+    if (recv !== null) {
+      rx += recv;
+      seen = true;
+    }
+    if (sent !== null) {
+      tx += sent;
+      seen = true;
+    }
+  }
+  return seen ? { rx, tx } : { rx: null, tx: null };
+}
+
+export function dockerBlkTotals(stats: unknown): { read: number | null; write: number | null } {
+  const rows = asArray(asRecord(asRecord(stats)?.blkio_stats)?.io_service_bytes_recursive);
+  if (!rows.length) return { read: null, write: null };
+  let read = 0;
+  let write = 0;
+  for (const item of rows) {
+    const row = asRecord(item);
+    const op = str(row?.op).toLowerCase();
+    const value = num(row?.value) ?? 0;
+    if (op === "read") read += value;
+    if (op === "write") write += value;
+  }
+  return { read, write };
+}
+
+function groupedRows(rows: Row[], keyFn: (row: Row) => string): Map<string, Row[]> {
+  const map = new Map<string, Row[]>();
+  for (const row of rows) {
+    const key = keyFn(row);
+    const list = map.get(key) ?? [];
+    list.push(row);
+    map.set(key, list);
+  }
+  return map;
+}
+
+function latestRate(rows: Row[], keys: string[]): number | null {
+  const pair = lastPair(rows);
+  if (!pair) return null;
+  return round1(deltaPerSecond(pair[0], pair[1], keys));
+}
+
+function containerAttentionRank(item: Record<string, unknown>): number {
+  const healthy = Boolean(item.healthy);
+  const state = str(item.state).toLowerCase();
+  const cpu = num(item.cpuPct) ?? num(item.cpuPercent) ?? 0;
+  const mem = num(item.memPct) ?? num(item.memPercent) ?? 0;
+  if (!healthy || state !== "running") return 0;
+  if (cpu >= 40 || mem >= 70) return 1;
+  return 2;
+}
+
+export function sortContainersForDisplay(items: Array<Record<string, unknown>>): Array<Record<string, unknown>> {
+  return [...items].sort((a, b) => {
+    const rank = containerAttentionRank(a) - containerAttentionRank(b);
+    if (rank !== 0) return rank;
+    const cpu = (num(b.cpuPct) ?? num(b.cpuPercent) ?? 0) - (num(a.cpuPct) ?? num(a.cpuPercent) ?? 0);
+    if (cpu !== 0) return cpu;
+    return (num(b.memPct) ?? num(b.memPercent) ?? 0) - (num(a.memPct) ?? num(a.memPercent) ?? 0);
+  });
+}
+
 export function shapeContainersDetailed(
   live: unknown,
   statsById: Record<string, unknown>,
@@ -1015,6 +1177,8 @@ export function shapeContainersDetailed(
     const id = str(row.Id);
     const stats = statsById[id] ?? statsById[id.slice(0, 12)];
     const mem = dockerMem(stats);
+    const net = dockerNetTotals(stats);
+    const blk = dockerBlkTotals(stats);
     const state = str(row.State, "unknown");
     const status = str(row.Status);
     const healthy = state === "running" && !/unhealthy|restarting|dead|exited/i.test(status);
@@ -1035,10 +1199,14 @@ export function shapeContainersDetailed(
       memLimitBytes: num(asRecord(asRecord(stats)?.memory_stats)?.limit),
       memPercent: mem.percent,
       memPct: mem.percent,
-      netRxBytes: null as number | null,
-      netTxBytes: null as number | null,
-      blockReadBytes: null as number | null,
-      blockWriteBytes: null as number | null,
+      netRxBytes: net.rx,
+      netTxBytes: net.tx,
+      blockReadBytes: blk.read,
+      blockWriteBytes: blk.write,
+      netRxBps: null as number | null,
+      netTxBps: null as number | null,
+      blockReadBps: null as number | null,
+      blockWriteBps: null as number | null,
       uptimeSeconds: parseUptimeSeconds(status, row.Created),
       uptime: parseUptimeSeconds(status, row.Created),
     };
@@ -1059,28 +1227,22 @@ export function joinContainerTelemetry(
   summary: { total: number; running: number; healthy: number; items: Array<Record<string, unknown>> },
   measurements: Record<string, Row[]>,
 ) {
-  const cpu = latestRows(measurements.docker_container_cpu ?? [], containerKey);
-  const mem = latestRows(measurements.docker_container_mem ?? [], containerKey);
-  const net = latestRows(measurements.docker_container_net ?? [], containerKey);
-  const blk = latestRows(measurements.docker_container_blkio ?? [], containerKey);
-  const byName = (rows: Row[]) => {
-    const map = new Map<string, Row>();
-    for (const row of rows) map.set(containerKey(row), row);
-    return map;
-  };
-  const cpuMap = byName(cpu);
-  const memMap = byName(mem);
-  const netMap = byName(net);
-  const blkMap = byName(blk);
+  const cpuGroups = groupedRows(measurements.docker_container_cpu ?? [], containerKey);
+  const memGroups = groupedRows(measurements.docker_container_mem ?? [], containerKey);
+  const netGroups = groupedRows(measurements.docker_container_net ?? [], containerKey);
+  const blkGroups = groupedRows(measurements.docker_container_blkio ?? [], containerKey);
+  const latestOf = (groups: Map<string, Row[]>, key: string) => latestRows(groups.get(key) ?? [], () => key)[0] ?? null;
 
   const items = summary.items.map((item) => {
     const names = [str(item.name), ...asArray(item.names).map((n) => str(n))].map((n) => n.replace(/^\//, "").toLowerCase());
-    const match = names.map((name) => cpuMap.get(name) ?? memMap.get(name) ?? netMap.get(name) ?? blkMap.get(name)).find(Boolean);
-    const key = match ? containerKey(match) : names[0] ?? "";
-    const cpuRow = cpuMap.get(key);
-    const memRow = memMap.get(key);
-    const netRow = netMap.get(key);
-    const blkRow = blkMap.get(key);
+    const matchName = names.find((name) => cpuGroups.has(name) || memGroups.has(name) || netGroups.has(name) || blkGroups.has(name));
+    const key = matchName ?? names[0] ?? "";
+    const cpuRow = latestOf(cpuGroups, key);
+    const memRow = latestOf(memGroups, key);
+    const netRows = netGroups.get(key) ?? [];
+    const blkRows = blkGroups.get(key) ?? [];
+    const netRow = latestRows(netRows, () => key)[0] ?? null;
+    const blkRow = latestRows(blkRows, () => key)[0] ?? null;
     const cpuPct = round1(num(cpuRow?.usage_percent) ?? num(cpuRow?.cpuPct) ?? num(item.cpuPercent));
     const memUsed = num(memRow?.usage) ?? num(memRow?.memUsedBytes) ?? num(item.memUsedBytes);
     const memLimit = num(memRow?.limit) ?? num(memRow?.memLimitBytes) ?? num(item.memLimitBytes);
@@ -1103,11 +1265,16 @@ export function joinContainerTelemetry(
       netTxBytes: num(netRow?.tx_bytes ?? netRow?.netTxBytes) ?? num(item.netTxBytes),
       blockReadBytes: num(blkRow?.io_service_bytes_recursive_read ?? blkRow?.read_bytes ?? blkRow?.blockReadBytes) ?? num(item.blockReadBytes),
       blockWriteBytes: num(blkRow?.io_service_bytes_recursive_write ?? blkRow?.write_bytes ?? blkRow?.blockWriteBytes) ?? num(item.blockWriteBytes),
+      netRxBps: latestRate(netRows, ["rx_bytes", "netRxBytes", "bytes_recv"]) ?? num(item.netRxBps),
+      netTxBps: latestRate(netRows, ["tx_bytes", "netTxBytes", "bytes_sent"]) ?? num(item.netTxBps),
+      blockReadBps: latestRate(blkRows, ["io_service_bytes_recursive_read", "read_bytes", "blockReadBytes"]) ?? num(item.blockReadBps),
+      blockWriteBps: latestRate(blkRows, ["io_service_bytes_recursive_write", "write_bytes", "blockWriteBytes"]) ?? num(item.blockWriteBps),
       uptime: num(item.uptimeSeconds),
     };
   });
 
-  return { ...summary, items: items as Array<Record<string, unknown>>, healthy: items.filter((c) => c.healthy).length };
+  const sorted = sortContainersForDisplay(items as Array<Record<string, unknown>>);
+  return { ...summary, items: sorted, healthy: sorted.filter((c) => Boolean(c.healthy)).length };
 }
 
 export function shapeLanClients(rows: Row[]) {
@@ -1144,7 +1311,12 @@ export function shapeLanClients(rows: Row[]) {
       bytes: rx + tx,
     };
   });
-  clients.sort((a, b) => b.bytes - a.bytes || a.hostname.localeCompare(b.hostname));
+  clients.sort((a, b) => {
+    const aRate = (a.rxBps ?? 0) + (a.txBps ?? 0);
+    const bRate = (b.rxBps ?? 0) + (b.txBps ?? 0);
+    if (bRate !== aRate) return bRate - aRate;
+    return b.bytes - a.bytes || a.hostname.localeCompare(b.hostname);
+  });
   return clients;
 }
 

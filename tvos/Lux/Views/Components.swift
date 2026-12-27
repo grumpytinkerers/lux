@@ -99,7 +99,7 @@ struct LoadRings: View {
                     .foregroundStyle(LuxTheme.text)
             }
         }
-        .frame(width: 140, height: 140)
+        .frame(width: 120, height: 120)
     }
 
     private func ring(_ value: Double?, scale: Double, inset: CGFloat, color: Color) -> some View {
@@ -247,6 +247,52 @@ struct SpecBadge: View {
     }
 }
 
+struct UsageBar: View {
+    let percent: Double?
+    var tint: Color = LuxTheme.accent
+
+    var body: some View {
+        GeometryReader { geo in
+            let value = min(max((percent ?? 0) / 100, 0), 1)
+            ZStack(alignment: .leading) {
+                Capsule().fill(LuxTheme.cardAlt)
+                Capsule()
+                    .fill(tint)
+                    .frame(width: max(6, geo.size.width * value))
+            }
+        }
+        .frame(height: 8)
+    }
+}
+
+struct SeriesLegend: View {
+    let items: [(String, Color)]
+
+    var body: some View {
+        HStack(spacing: 12) {
+            ForEach(Array(items.enumerated()), id: \.offset) { _, item in
+                HStack(spacing: 6) {
+                    Capsule()
+                        .fill(item.1)
+                        .frame(width: 14, height: 4)
+                    Text(item.0)
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(LuxTheme.muted)
+                }
+            }
+        }
+    }
+}
+
+struct ChartEmptyState: View {
+    var body: some View {
+        Text("No history yet")
+            .font(.system(size: 16, weight: .semibold))
+            .foregroundStyle(LuxTheme.muted)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
+    }
+}
+
 struct MiniSparkline: View {
     let values: [Double]
     var tint: Color = LuxTheme.accent
@@ -259,7 +305,7 @@ struct MiniSparkline: View {
                     y: .value("v", value),
                     series: .value("Series", "spark")
                 )
-                .interpolationMethod(.catmullRom)
+                .interpolationMethod(.linear)
                 .foregroundStyle(tint)
             }
         }
@@ -274,6 +320,7 @@ struct ChartPoint: Identifiable {
     var label: String
     var value: Double
     var series: String
+    var index: Int = 0
 }
 
 struct AreaTrendChart: View {
@@ -285,81 +332,128 @@ struct AreaTrendChart: View {
     var secondary: [ChartPoint] = []
     var tint: Color = LuxTheme.accent
     var secondaryTint: Color = LuxTheme.mint
+    var primaryName: String = ""
+    var secondaryName: String = ""
+    var zeroBased: Bool = true
+    var showTitle: Bool = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack {
-                Text(title)
-                    .font(.system(size: 16, weight: .bold))
-                    .foregroundStyle(LuxTheme.text)
+                if showTitle && !title.isEmpty {
+                    Text(title)
+                        .font(.system(size: 16, weight: .bold))
+                        .foregroundStyle(LuxTheme.text)
+                }
                 Spacer()
+                Text(metric)
+                    .font(.system(size: 14, weight: .semibold, design: .monospaced))
+                    .foregroundStyle(LuxTheme.muted)
                 if let alert {
                     StatusPill(text: alert, tint: warning ? LuxTheme.warn : LuxTheme.mint)
-                } else {
-                    Text(metric)
-                        .font(.system(size: 14, weight: .semibold, design: .monospaced))
-                        .foregroundStyle(LuxTheme.muted)
                 }
             }
-            Chart {
-                ForEach(points) { point in
-                    AreaMark(
-                        x: .value("Time", point.label),
-                        y: .value("Value", point.value),
-                        series: .value("Series", seriesName(point, fallback: "primary"))
-                    )
-                    .foregroundStyle(
-                        LinearGradient(
-                            colors: [tint.opacity(0.38), tint.opacity(0.02)],
-                            startPoint: .top,
-                            endPoint: .bottom
+            if !secondary.isEmpty || !primaryName.isEmpty {
+                SeriesLegend(items: legendItems)
+            }
+            if points.isEmpty && secondary.isEmpty {
+                ChartEmptyState()
+            } else {
+                Chart {
+                    ForEach(indexed(points)) { point in
+                        AreaMark(
+                            x: .value("Time", point.index),
+                            y: .value("Value", point.value),
+                            series: .value("Series", seriesName(point, fallback: primaryName.isEmpty ? "primary" : primaryName))
                         )
-                    )
-                    LineMark(
-                        x: .value("Time", point.label),
-                        y: .value("Value", point.value),
-                        series: .value("Series", seriesName(point, fallback: "primary"))
-                    )
-                    .interpolationMethod(.catmullRom)
-                    .foregroundStyle(tint)
-                    .lineStyle(StrokeStyle(lineWidth: 2.2))
+                        .foregroundStyle(
+                            LinearGradient(
+                                colors: [tint.opacity(0.38), tint.opacity(0.02)],
+                                startPoint: .top,
+                                endPoint: .bottom
+                            )
+                        )
+                        LineMark(
+                            x: .value("Time", point.index),
+                            y: .value("Value", point.value),
+                            series: .value("Series", seriesName(point, fallback: primaryName.isEmpty ? "primary" : primaryName))
+                        )
+                        .interpolationMethod(.monotone)
+                        .foregroundStyle(tint)
+                        .lineStyle(StrokeStyle(lineWidth: 2.2))
+                    }
+                    ForEach(indexed(secondary)) { point in
+                        LineMark(
+                            x: .value("Time", point.index),
+                            y: .value("Value", point.value),
+                            series: .value("Series", seriesName(point, fallback: secondaryName.isEmpty ? "secondary" : secondaryName))
+                        )
+                        .interpolationMethod(.monotone)
+                        .foregroundStyle(secondaryTint)
+                        .lineStyle(StrokeStyle(lineWidth: 2.0))
+                    }
                 }
-                ForEach(secondary) { point in
-                    LineMark(
-                        x: .value("Time", point.label),
-                        y: .value("Value", point.value),
-                        series: .value("Series", seriesName(point, fallback: "secondary"))
-                    )
-                    .interpolationMethod(.catmullRom)
-                    .foregroundStyle(secondaryTint)
-                    .lineStyle(StrokeStyle(lineWidth: 2.0))
-                }
-            }
-            .chartXAxis(.hidden)
-            .chartYAxis {
-                AxisMarks(position: .leading, values: yMarks) { value in
-                    AxisValueLabel {
-                        if let number = value.as(Double.self) {
-                            Text(LuxFormat.compactDecimal(number))
-                                .font(.system(size: 11, weight: .semibold))
-                                .foregroundStyle(LuxTheme.muted)
+                .chartXAxis {
+                    AxisMarks(values: xTickValues(count: max(points.count, secondary.count))) { value in
+                        AxisValueLabel {
+                            if let index = value.as(Int.self) {
+                                Text(timeLabel(index: index, count: max(points.count, secondary.count)))
+                                    .font(.system(size: 11, weight: .semibold))
+                                    .foregroundStyle(LuxTheme.muted)
+                            }
                         }
                     }
                 }
+                .chartYAxis {
+                    AxisMarks(position: .leading, values: yMarks) { value in
+                        AxisValueLabel {
+                            if let number = value.as(Double.self) {
+                                Text(LuxFormat.compactDecimal(number))
+                                    .font(.system(size: 11, weight: .semibold))
+                                    .foregroundStyle(LuxTheme.muted)
+                            }
+                        }
+                    }
+                }
+                .chartYScale(domain: yDomain)
+                .chartLegend(.hidden)
             }
-            .chartLegend(.hidden)
         }
     }
 
-    private var yMarks: [Double] {
+    private var legendItems: [(String, Color)] {
+        var items: [(String, Color)] = []
+        if !primaryName.isEmpty { items.append((primaryName, tint)) }
+        if !secondary.isEmpty {
+            items.append((secondaryName.isEmpty ? "Secondary" : secondaryName, secondaryTint))
+        }
+        return items
+    }
+
+    private var yDomain: ClosedRange<Double> {
         let values = (points + secondary).map(\.value)
-        guard let minValue = values.min(), let maxValue = values.max() else { return [0, 1] }
-        if minValue == maxValue { return [minValue, maxValue + 1] }
-        return [minValue, maxValue]
+        let maxValue = max(values.max() ?? 1, 1)
+        if zeroBased { return 0...max(maxValue * 1.08, 1) }
+        let minValue = values.min() ?? 0
+        if minValue == maxValue { return minValue...(maxValue + 1) }
+        return minValue...maxValue
+    }
+
+    private var yMarks: [Double] {
+        let domain = yDomain
+        return [domain.lowerBound, (domain.lowerBound + domain.upperBound) / 2, domain.upperBound]
     }
 
     private func seriesName(_ point: ChartPoint, fallback: String) -> String {
         point.series.isEmpty ? fallback : point.series
+    }
+
+    private func indexed(_ source: [ChartPoint]) -> [ChartPoint] {
+        source.enumerated().map { index, point in
+            var copy = point
+            copy.index = index
+            return copy
+        }
     }
 }
 
@@ -374,39 +468,51 @@ struct HorizontalBreakdownChart: View {
     let title: String
     let rows: [NamedBar]
     var unitSuffix: String = ""
+    var showTitle: Bool = false
+    var emptyLabel: String = "No history yet"
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text(title)
-                .font(.system(size: 16, weight: .bold))
-                .foregroundStyle(LuxTheme.text)
-            Chart(rows) { row in
-                BarMark(
-                    x: .value("Value", row.value),
-                    y: .value("Name", row.name)
-                )
-                .foregroundStyle(row.tint)
-                .cornerRadius(8)
+            if showTitle && !title.isEmpty {
+                Text(title)
+                    .font(.system(size: 16, weight: .bold))
+                    .foregroundStyle(LuxTheme.text)
             }
-            .chartXAxis {
-                AxisMarks(values: .automatic(desiredCount: 3)) { value in
-                    AxisValueLabel {
-                        if let number = value.as(Double.self) {
-                            Text(LuxFormat.compactDecimal(number) + unitSuffix)
-                                .font(.system(size: 11, weight: .semibold))
-                                .foregroundStyle(LuxTheme.muted)
+            if rows.isEmpty {
+                Text(emptyLabel)
+                    .font(.system(size: 16, weight: .semibold))
+                    .foregroundStyle(LuxTheme.muted)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
+            } else {
+                Chart(rows) { row in
+                    BarMark(
+                        x: .value("Value", row.value),
+                        y: .value("Name", row.name)
+                    )
+                    .foregroundStyle(row.tint)
+                    .cornerRadius(8)
+                }
+                .chartXScale(domain: 0...(max(rows.map(\.value).max() ?? 1, 1) * 1.08))
+                .chartXAxis {
+                    AxisMarks(values: .automatic(desiredCount: 3)) { value in
+                        AxisValueLabel {
+                            if let number = value.as(Double.self) {
+                                Text(LuxFormat.compactDecimal(number) + unitSuffix)
+                                    .font(.system(size: 11, weight: .semibold))
+                                    .foregroundStyle(LuxTheme.muted)
+                            }
                         }
                     }
                 }
-            }
-            .chartYAxis {
-                AxisMarks { _ in
-                    AxisValueLabel()
-                        .font(.system(size: 12, weight: .semibold))
-                        .foregroundStyle(LuxTheme.text)
+                .chartYAxis {
+                    AxisMarks { _ in
+                        AxisValueLabel()
+                            .font(.system(size: 12, weight: .semibold))
+                            .foregroundStyle(LuxTheme.text)
+                    }
                 }
+                .chartLegend(.hidden)
             }
-            .chartLegend(.hidden)
         }
     }
 }
@@ -415,47 +521,98 @@ struct VerticalUsageChart: View {
     let title: String
     let rangeLabel: String
     let points: [ChartPoint]
+    var secondary: [ChartPoint] = []
     var tint: Color = LuxTheme.mint
+    var secondaryTint: Color = LuxTheme.magenta
+    var primaryName: String = ""
+    var secondaryName: String = ""
+    var showTitle: Bool = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack {
-                Text(title)
-                    .font(.system(size: 16, weight: .bold))
-                    .foregroundStyle(LuxTheme.text)
+                if showTitle && !title.isEmpty {
+                    Text(title)
+                        .font(.system(size: 16, weight: .bold))
+                        .foregroundStyle(LuxTheme.text)
+                }
                 Spacer()
                 Text(rangeLabel)
                     .font(.system(size: 13, weight: .semibold))
                     .foregroundStyle(LuxTheme.muted)
             }
-            Chart(points) { point in
-                BarMark(
-                    x: .value("Time", point.label),
-                    y: .value("Value", point.value)
-                )
-                .foregroundStyle(tint)
-                .cornerRadius(8)
+            if !secondary.isEmpty || !primaryName.isEmpty {
+                SeriesLegend(items: legendItems)
             }
-            .chartXAxis(.hidden)
-            .chartYAxis {
-                AxisMarks(position: .leading, values: yMarks) { value in
-                    AxisValueLabel {
-                        if let number = value.as(Double.self) {
-                            Text(LuxFormat.compactDecimal(number))
-                                .font(.system(size: 11, weight: .semibold))
-                                .foregroundStyle(LuxTheme.muted)
+            if points.isEmpty && secondary.isEmpty {
+                ChartEmptyState()
+            } else {
+                Chart {
+                    ForEach(indexed(points)) { point in
+                        BarMark(
+                            x: .value("Time", point.index),
+                            y: .value("Value", point.value)
+                        )
+                        .foregroundStyle(tint)
+                        .cornerRadius(6)
+                    }
+                    ForEach(indexed(secondary)) { point in
+                        BarMark(
+                            x: .value("Time", point.index),
+                            y: .value("Value", point.value)
+                        )
+                        .foregroundStyle(secondaryTint.opacity(0.85))
+                        .cornerRadius(4)
+                    }
+                }
+                .chartXAxis {
+                    AxisMarks(values: xTickValues(count: max(points.count, secondary.count))) { value in
+                        AxisValueLabel {
+                            if let index = value.as(Int.self) {
+                                Text(timeLabel(index: index, count: max(points.count, secondary.count)))
+                                    .font(.system(size: 11, weight: .semibold))
+                                    .foregroundStyle(LuxTheme.muted)
+                            }
                         }
                     }
                 }
+                .chartYAxis {
+                    AxisMarks(position: .leading, values: yMarks) { value in
+                        AxisValueLabel {
+                            if let number = value.as(Double.self) {
+                                Text(LuxFormat.compactDecimal(number))
+                                    .font(.system(size: 11, weight: .semibold))
+                                    .foregroundStyle(LuxTheme.muted)
+                            }
+                        }
+                    }
+                }
+                .chartYScale(domain: 0...max((points + secondary).map(\.value).max() ?? 1, 1) * 1.08)
+                .chartLegend(.hidden)
             }
-            .chartLegend(.hidden)
         }
     }
 
+    private var legendItems: [(String, Color)] {
+        var items: [(String, Color)] = []
+        if !primaryName.isEmpty { items.append((primaryName, tint)) }
+        if !secondary.isEmpty {
+            items.append((secondaryName.isEmpty ? "Secondary" : secondaryName, secondaryTint))
+        }
+        return items
+    }
+
     private var yMarks: [Double] {
-        let values = points.map(\.value)
-        guard let minValue = values.min(), let maxValue = values.max() else { return [0, 1] }
-        return [minValue, maxValue]
+        let maxValue = max((points + secondary).map(\.value).max() ?? 1, 1)
+        return [0, maxValue / 2, maxValue]
+    }
+
+    private func indexed(_ source: [ChartPoint]) -> [ChartPoint] {
+        source.enumerated().map { index, point in
+            var copy = point
+            copy.index = index
+            return copy
+        }
     }
 }
 
@@ -488,11 +645,18 @@ struct StreamMapView: View {
         let pins = streams.filter(\.hasCoordinate)
         Map(initialPosition: .region(region(for: pins))) {
             ForEach(pins) { stream in
-                Marker(stream.title, coordinate: CLLocationCoordinate2D(latitude: stream.lat ?? 0, longitude: stream.longitude ?? 0))
+                Marker(pinTitle(stream), coordinate: CLLocationCoordinate2D(latitude: stream.lat ?? 0, longitude: stream.longitude ?? 0))
             }
         }
-        .mapStyle(.standard)
+        .mapStyle(.standard(emphasis: .muted))
+        .preferredColorScheme(.dark)
         .allowsHitTesting(interactive)
+    }
+
+    private func pinTitle(_ stream: StreamItem) -> String {
+        if !stream.city.isEmpty { return stream.city }
+        if !stream.country.isEmpty { return stream.country }
+        return stream.title
     }
 
     private func region(for pins: [StreamItem]) -> MKCoordinateRegion {
@@ -522,14 +686,7 @@ struct HourlyPoint: Identifiable {
 enum ChartSeries {
     static func history(_ points: [HistoryPoint], prefix: String) -> [ChartPoint] {
         points.enumerated().map { index, point in
-            ChartPoint(id: "\(prefix)-\(index)", label: point.time ?? "\(index)", value: point.value, series: prefix)
-        }
-    }
-
-    static func fallback(value: Double?, prefix: String, count: Int = 12) -> [ChartPoint] {
-        let base = value ?? 0
-        return (0..<count).map { index in
-            ChartPoint(id: "\(prefix)-\(index)", label: "\(index)", value: base, series: prefix)
+            ChartPoint(id: "\(prefix)-\(index)", label: point.time ?? "\(index)", value: point.value, series: prefix, index: index)
         }
     }
 
@@ -550,20 +707,32 @@ enum ChartSeries {
                 id: "\(series)-\(index)",
                 label: sample.time ?? "\(index)",
                 value: plotted,
-                series: series
+                series: series,
+                index: index
             )
         }
     }
 
-    static func bitrateSamples(_ streams: [StreamItem], prefix: String) -> [ChartPoint] {
-        streams.enumerated().compactMap { index, stream in
+    static func bitrateSamples(_ streams: [StreamItem], prefix: String) -> [NamedBar] {
+        let palette = [LuxTheme.accent, LuxTheme.violet, LuxTheme.mint, LuxTheme.warn, LuxTheme.magenta]
+        return streams.enumerated().compactMap { index, stream in
             guard let plotted = positiveMetric(stream.bitrateMbps) else { return nil }
-            return ChartPoint(
-                id: "\(prefix)-\(index)",
-                label: stream.title,
-                value: plotted,
-                series: prefix
-            )
+            return NamedBar(name: stream.title, value: plotted, tint: palette[index % palette.count])
         }
     }
+}
+
+func xTickValues(count: Int) -> [Int] {
+    guard count > 0 else { return [0] }
+    if count == 1 { return [0] }
+    if count == 2 { return [0, 1] }
+    return [0, (count - 1) / 2, count - 1]
+}
+
+func timeLabel(index: Int, count: Int) -> String {
+    if count <= 1 { return "now" }
+    if index == 0 { return "start" }
+    if index == count - 1 { return "now" }
+    if index == (count - 1) / 2 { return "mid" }
+    return ""
 }

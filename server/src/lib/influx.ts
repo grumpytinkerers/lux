@@ -116,7 +116,7 @@ export const MEASUREMENT_LIMITS: Record<string, number> = {
   system: 200,
   disk: 300,
   diskio: 400,
-  net: 400,
+  net: 800,
   netstat: 200,
   sensors: 200,
   mdstat: 100,
@@ -125,6 +125,6 @@ export const MEASUREMENT_LIMITS: Record<string, number> = {
   lan_clients: 600,
   docker_container_cpu: 400,
   docker_container_mem: 400,
-  docker_container_net: 400,
-  docker_container_blkio: 400,
+  docker_container_net: 800,
+  docker_container_blkio: 800,
 };

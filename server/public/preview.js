@@ -14,6 +14,7 @@ const previewState = {
   host: null,
   tv: false,
   filter: "All",
+  page: 0,
   rawOpen: false,
   payload: null,
   updatedAt: null,
@@ -80,6 +81,16 @@ function formatBps(value) {
   return `${Math.round(bits)} bps`;
 }
 
+function formatRate(value) {
+  const n = num(value);
+  if (n === null) return "n/a";
+  const abs = Math.abs(n);
+  if (abs >= 1e9) return `${compactDecimal(n / 1e9)} GB/s`;
+  if (abs >= 1e6) return `${compactDecimal(n / 1e6)} MB/s`;
+  if (abs >= 1e3) return `${compactDecimal(n / 1e3)} KB/s`;
+  return `${Math.round(n)} B/s`;
+}
+
 function formatUptime(seconds) {
   const n = num(seconds);
   if (n === null || n <= 0) return "n/a";
@@ -112,6 +123,8 @@ function hostByName(payload, name) {
 }
 
 function diskPercent(payload, name) {
+  const host = hostByName(payload, name);
+  if (num(host?.diskPercent) !== null) return host.diskPercent;
   if (name === "valhal") return payload.storage?.usedPercent ?? null;
   return (payload.storage?.disks || []).find((disk) => disk.host === name)?.usedPercent ?? null;
 }
@@ -141,7 +154,7 @@ function ringGauge(percent, label, tint) {
 function sparkline(values, tint) {
   const pts = values.length ? values : [0, 0];
   const max = Math.max(...pts, 1);
-  const min = Math.min(...pts, 0);
+  const min = 0;
   const span = Math.max(max - min, 1);
   const coords = pts.map((value, index) => {
     const x = pts.length === 1 ? 0 : (index / (pts.length - 1)) * 160;
@@ -175,16 +188,31 @@ function historySeries(points) {
   });
 }
 
-function areaChart(series) {
+function emptyChart() {
+  return `<div class="chart-empty">No history yet</div>`;
+}
+
+function legend(items) {
+  if (!items.length) return "";
+  return `<div class="chart-legend">${items.map((item) => `<span><i style="background:${item.tint}"></i>${escapeHtml(item.name)}</span>`).join("")}</div>`;
+}
+
+function axisLabels(count) {
+  if (count <= 1) return `<div class="chart-axis"><span>now</span></div>`;
+  return `<div class="chart-axis"><span>start</span><span>mid</span><span>now</span></div>`;
+}
+
+function areaChart(series, options = {}) {
+  const points = series.flatMap((item) => item.points || []);
+  if (!points.length) return emptyChart();
   const width = 520;
   const height = 180;
-  const padX = 8;
-  const padY = 12;
-  const all = series.flatMap((item) => item.points.map((point) => point.value));
+  const padX = 28;
+  const padY = 18;
+  const all = points.map((point) => point.value);
   const max = Math.max(...all, 1);
-  const min = Math.min(...all, 0);
+  const min = options.zeroBased === false ? Math.min(...all, 0) : 0;
   const span = Math.max(max - min, 1);
-  const count = Math.max(...series.map((item) => item.points.length), 2);
   const paths = series.map((item) => {
     if (!item.points.length) return "";
     const coords = item.points.map((point, idx) => {
@@ -199,36 +227,56 @@ function areaChart(series) {
     return `<path d="${area}" fill="${item.tint}" fill-opacity="0.16"></path>
       <path d="${line}" fill="none" stroke="${item.tint}" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"></path>`;
   }).join("");
-  return `<div class="area-chart"><svg viewBox="0 0 ${width} ${height}" preserveAspectRatio="none" aria-hidden="true">${paths}</svg></div>`;
+  const yTop = compactDecimal(max);
+  return `${legend(series.filter((item) => item.name).map((item) => ({ name: item.name, tint: item.tint })))}
+    <div class="area-chart"><svg viewBox="0 0 ${width} ${height}" preserveAspectRatio="none" aria-hidden="true">
+      <text x="4" y="14" fill="#9aa3b8" font-size="11">${yTop}</text>
+      <text x="4" y="${height - 6}" fill="#9aa3b8" font-size="11">0</text>
+      <line x1="${padX}" y1="${height - padY}" x2="${width - padX}" y2="${height - padY}" stroke="#161C36" stroke-width="1"></line>
+      ${paths}
+    </svg></div>
+    ${axisLabels(Math.max(...series.map((item) => item.points.length), 1))}`;
 }
 
-function verticalBars(points, tint) {
+function verticalBars(points, tint, secondary = [], secondaryTint = PALETTE.magenta) {
+  if (!points.length && !secondary.length) return emptyChart();
   const width = 520;
   const height = 160;
-  const pad = 8;
-  const values = points.map((point) => num(point.value) ?? 0);
+  const pad = 18;
+  const values = [...points, ...secondary].map((point) => num(point.value) ?? 0);
   const max = Math.max(...values, 1);
   const gap = 4;
-  const barW = points.length ? (width - pad * 2 - gap * Math.max(points.length - 1, 0)) / points.length : 0;
-  const bars = points.map((point, index) => {
-    const value = num(point.value) ?? 0;
-    const h = Math.max(2, ((value / max) * (height - pad * 2)));
+  const count = Math.max(points.length, secondary.length, 1);
+  const barW = (width - pad * 2 - gap * Math.max(count - 1, 0)) / count;
+  const bars = Array.from({ length: count }, (_, index) => {
+    const primary = num(points[index]?.value) ?? 0;
+    const extra = num(secondary[index]?.value) ?? 0;
+    const h = Math.max(2, ((primary / max) * (height - pad * 2)));
+    const h2 = Math.max(0, ((extra / max) * (height - pad * 2)));
     const x = pad + index * (barW + gap);
     const y = height - pad - h;
-    return `<rect x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="${Math.max(barW, 2).toFixed(1)}" height="${h.toFixed(1)}" rx="3" fill="${tint}"></rect>`;
+    const y2 = height - pad - h2;
+    return `<rect x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="${Math.max(barW, 2).toFixed(1)}" height="${h.toFixed(1)}" rx="3" fill="${tint}"></rect>
+      ${secondary.length ? `<rect x="${(x + barW * 0.25).toFixed(1)}" y="${y2.toFixed(1)}" width="${Math.max(barW * 0.5, 2).toFixed(1)}" height="${h2.toFixed(1)}" rx="2" fill="${secondaryTint}"></rect>` : ""}`;
   }).join("");
-  return `<div class="bar-chart"><svg viewBox="0 0 ${width} ${height}" preserveAspectRatio="none" aria-hidden="true">${bars}</svg></div>`;
+  return `<div class="bar-chart"><svg viewBox="0 0 ${width} ${height}" preserveAspectRatio="none" aria-hidden="true">
+      <text x="4" y="14" fill="#9aa3b8" font-size="11">${compactDecimal(max)}</text>
+      <text x="4" y="${height - 4}" fill="#9aa3b8" font-size="11">0</text>
+      ${bars}
+    </svg></div>
+    ${axisLabels(count)}`;
 }
 
-function horizontalBars(rows, emptyLabel = "No rows.") {
+function horizontalBars(rows, emptyLabel = "No history yet") {
   const max = Math.max(...rows.map((row) => num(row.value) ?? 0), 1);
   if (!rows.length) return `<p class="muted">${escapeHtml(emptyLabel)}</p>`;
   return `<div class="hbar">${rows.map((row) => {
     const value = num(row.value) ?? 0;
     const width = Math.max(4, (value / max) * 100);
+    const label = row.display ?? (Number.isInteger(value) ? String(Math.round(value)) : compactDecimal(value));
     return `<div class="hbar-row"><span>${escapeHtml(row.name)}</span>
       <div class="hbar-track"><div class="hbar-fill" style="width:${width}%;background:${row.tint}"></div></div>
-      <span>${Math.round(value)}</span></div>`;
+      <span>${escapeHtml(label)}</span></div>`;
   }).join("")}</div>`;
 }
 
@@ -247,16 +295,56 @@ function donut(percent, tint) {
   </div>`;
 }
 
+function loadRings(host) {
+  const cores = Math.max(num(host?.coreCount) ?? 1, 1);
+  const rings = [
+    { value: num(host?.load15) ?? 0, inset: 8, color: PALETTE.magenta },
+    { value: num(host?.load5) ?? 0, inset: 20, color: PALETTE.violet },
+    { value: num(host?.load1) ?? 0, inset: 32, color: PALETTE.mint },
+  ];
+  const circles = rings.map((ring) => {
+    const radius = 46 - ring.inset;
+    const circ = 2 * Math.PI * radius;
+    const pct = Math.min(Math.max(ring.value / cores, 0), 1);
+    return `<circle cx="54" cy="54" r="${radius}" fill="none" stroke="${PALETTE.track}" stroke-width="7"></circle>
+      <circle cx="54" cy="54" r="${radius}" fill="none" stroke="${ring.color}" stroke-width="7" stroke-linecap="round"
+        stroke-dasharray="${(circ * pct).toFixed(2)} ${circ.toFixed(2)}" transform="rotate(-90 54 54)"></circle>`;
+  }).join("");
+  return `<div class="load-rings"><svg viewBox="0 0 108 108" aria-hidden="true">${circles}</svg>
+    <div class="load-rings-label"><span>LOAD</span><strong>${formatLoad(host?.load1)}</strong></div></div>`;
+}
+
 function blurIp(value) {
   const text = value ? String(value) : "n/a";
   return `<span class="secret">${escapeHtml(text)}</span>`;
+}
+
+function sourceHealth(payload) {
+  const entries = Object.values(payload.sources || {});
+  const ok = entries.filter((item) => item.status === "ok").length;
+  return entries.length ? `${ok}/${entries.length} sources ok` : "sources n/a";
+}
+
+function usageBar(percent, tint) {
+  const width = Math.max(4, Math.min(100, num(percent) ?? 0));
+  return `<div class="usage-bar"><div class="usage-fill" style="width:${width}%;background:${tint}"></div></div>`;
+}
+
+function smartTint(disk) {
+  if ((disk.errors ?? 0) > 0) return PALETTE.crimson;
+  const health = String(disk.health || "").toLowerCase();
+  if (health && !["ok", "passed", "true", "healthy", "unknown"].includes(health)) return PALETTE.crimson;
+  const temp = num(disk.tempC) ?? 0;
+  if (temp >= 50) return PALETTE.crimson;
+  if (temp >= 42) return PALETTE.amber;
+  return PALETTE.mint;
 }
 
 function renderStatus(payload) {
   if (previewState.host) return renderMachine(payload, previewState.host);
   const cards = HOSTS.map((name) => {
     const host = hostByName(payload, name);
-    const down = !host || host.online === false;
+    const down = !host || host.online !== true;
     const rx = host?.network?.rxBps ?? (name === "valhal" ? payload.wan?.rxBps : null);
     const tx = host?.network?.txBps ?? (name === "valhal" ? payload.wan?.txBps : null);
     const uptime = name === "valhal" ? (payload.uptime?.seconds ?? host?.uptimeSeconds) : host?.uptimeSeconds;
@@ -280,55 +368,70 @@ function renderStatus(payload) {
   }).join("");
   const storage = payload.storage || {};
   const xyops = payload.xyops || {};
-  const raidOk = (storage.failedDisks ?? 0) === 0;
-  const smartOk = (storage.smartErrorCount ?? 0) === 0;
-  const xyClear = (xyops.activeCount ?? 0) === 0;
-  const raidLabel = `${String(storage.raidLevel || "raid5").toUpperCase()}  ${storage.raidState || "n/a"}  ${formatPercent(storage.usedPercent)}`;
-  const smartLabel = smartOk ? `ok  ${(storage.smart || []).length} disks` : `${storage.smartErrorCount} errors`;
-  const xyLabel = xyClear ? "clear" : `${xyops.activeCount} alerts`;
+  const used = num(storage.usedPercent) ?? 0;
+  const smartDisks = (storage.smart || []).length ? storage.smart : (storage.temps || []).map((item) => ({ device: item.device, tempC: item.celsius, errors: 0, health: "ok" }));
+  const activeAlerts = (xyops.alerts || []).filter((alert) => alert.active);
   return `<div class="preview-head">
       <h2>Host Overview</h2>
-      <div style="color:${payload.alerts?.level === "crit" ? PALETTE.crimson : payload.alerts?.level === "warn" ? PALETTE.amber : PALETTE.mint}">${escapeHtml(payload.alerts?.message || "All clear")}</div>
+      <div class="head-meta">
+        <span class="${sourceHealth(payload).startsWith("sources") ? "muted" : ""}">${escapeHtml(sourceHealth(payload))}</span>
+        <span style="color:${payload.alerts?.level === "crit" ? PALETTE.crimson : payload.alerts?.level === "warn" ? PALETTE.amber : PALETTE.mint}">${escapeHtml(payload.alerts?.message || "All clear")}</span>
+      </div>
     </div>
     <div class="host-grid">${cards}</div>
-    <div class="storage-strip">
-      <div class="strip-tile ${raidOk ? "ok" : "bad"}"><div class="k">RAID5 md0</div><div class="v">${escapeHtml(raidLabel)}</div></div>
-      <div class="strip-tile ${smartOk ? "ok" : "bad"}"><div class="k">SMART</div><div class="v">${escapeHtml(smartLabel)}</div></div>
-      <div class="strip-tile ${xyClear ? "ok" : "warn"}"><div class="k">xyOps</div><div class="v">${escapeHtml(xyLabel)}</div></div>
-      <div class="strip-tile"><div class="k">Capacity</div><div class="v">${formatTb(storage.usedTb)} / ${formatTb(storage.totalTb)}</div></div>
+    <div class="storage-strip rich">
+      <div class="strip-tile">
+        <div class="k">${escapeHtml(String(storage.raidLevel || "raid5").toUpperCase())} ${escapeHtml(storage.device || "md0")}</div>
+        <div class="raid-track"><div class="raid-fill" style="width:${Math.max(4, used)}%"></div></div>
+        <div class="v">${formatTb(storage.usedTb)} / ${formatTb(storage.totalTb)} · ${Math.round(storage.activeDisks ?? 0)} active / ${storage.failedDisks ?? 0} failed</div>
+      </div>
+      <div class="strip-tile">
+        <div class="k">SMART</div>
+        <div class="smart-row">${smartDisks.slice(0, 6).map((disk) => `<div class="smart-mini" style="border-color:${smartTint(disk)}"><span>${escapeHtml(disk.device || "disk")}</span><strong>${formatTemp(disk.tempC)}</strong></div>`).join("") || `<span class="muted">No SMART rows</span>`}</div>
+      </div>
+      <div class="strip-tile">
+        <div class="k">xyOps</div>
+        <div class="alert-list">${activeAlerts.length ? activeAlerts.slice(0, 3).map((alert) => `<div class="alert-chip"><span class="status-pill ${/crit|error/i.test(alert.severity) ? "down" : "warn"}">${escapeHtml(alert.severity || "warning")}</span><span>${escapeHtml(alert.host || "host")}</span><span>${escapeHtml(alert.message || alert.title || "Alert")}</span></div>`).join("") : `<div class="v">clear</div>`}</div>
+      </div>
     </div>`;
 }
 
 function renderMachine(payload, name) {
   const host = hostByName(payload, name);
-  const disk = name === "valhal"
-    ? ((payload.storage?.disks || []).find((item) => item.host === "valhal" && item.path !== "/mnt/md0")?.usedPercent
-      ?? (payload.storage?.disks || []).find((item) => item.host === name)?.usedPercent)
-    : (payload.storage?.disks || []).find((item) => item.host === name)?.usedPercent;
+  const disk = diskPercent(payload, name);
   const address = name === "valhal" && payload.wan?.ip
     ? payload.wan.ip
     : ((payload.xyops?.servers || []).find((server) => server.hostname === name || server.id === name)?.ip || name);
   const cpuPoints = historySeries(host?.cpuHistory);
   const memPoints = historySeries(host?.memHistory);
-  const wanPoints = historySeries((payload.wan?.rxHistory || []).slice(-16));
-  const consumers = name === "odin"
-    ? [...(payload.containers?.items || [])].sort((a, b) => (num(b.memUsedBytes) ?? 0) - (num(a.memUsedBytes) ?? 0)).slice(0, 5)
-      .map((item, index) => ({ name: item.name, value: item.memPct ?? item.memPercent ?? 0, tint: [PALETTE.violet, PALETTE.cyan, PALETTE.amber, PALETTE.magenta, PALETTE.mint][index % 5] }))
-    : (host?.cpu?.cores || []).slice(0, 5).map((core, index) => ({ name: core.id, value: core.totalPct ?? 0, tint: [PALETTE.violet, PALETTE.cyan, PALETTE.amber, PALETTE.magenta, PALETTE.mint][index % 5] }));
+  const rxHistory = name === "valhal" ? (payload.wan?.rxHistory || []) : (host?.rxHistory || host?.network?.rxHistory || []);
+  const txHistory = name === "valhal" ? (payload.wan?.txHistory || []) : (host?.txHistory || host?.network?.txHistory || []);
+  const showingCores = name !== "odin" || !(payload.containers?.items || []).length;
+  const consumers = showingCores
+    ? (host?.cpu?.cores || []).slice().sort((a, b) => (num(b.totalPct) ?? 0) - (num(a.totalPct) ?? 0)).slice(0, 8)
+      .map((core, index) => ({ name: core.id, value: core.totalPct ?? 0, tint: [PALETTE.violet, PALETTE.cyan, PALETTE.amber, PALETTE.magenta, PALETTE.mint][index % 5] }))
+    : [...(payload.containers?.items || [])].sort((a, b) => (num(b.memUsedBytes) ?? 0) - (num(a.memUsedBytes) ?? 0)).slice(0, 5)
+      .map((item, index) => ({ name: item.name, value: item.memPct ?? item.memPercent ?? 0, tint: [PALETTE.violet, PALETTE.cyan, PALETTE.amber, PALETTE.magenta, PALETTE.mint][index % 5] }));
+  const cores = host?.cpu?.cores || [];
   return `<div class="preview-head">
       <h2>${escapeHtml(name)}</h2>
       <button type="button" class="preview-back" data-back="1">Overview</button>
     </div>
     <div class="detail-grid">
       <article class="detail-card">
-        <div class="host-name">${escapeHtml(name)}</div>
-        <div class="metric" style="margin:8px 0">${blurIp(address)}</div>
-        <span class="status-pill ${!host || host.online === false ? "down" : ""}">${!host || host.online === false ? "Down" : "Active"}</span>
-        <div class="detail-meta">
-          <div><span>Uptime</span><strong>${formatUptime(host?.uptimeSeconds)}</strong></div>
-          <div><span>Load</span><strong>${formatLoad(host?.load1)}  ${formatLoad(host?.load5)}  ${formatLoad(host?.load15)}</strong></div>
-          <div><span>Temp</span><strong>${formatTemp(host?.tempC)}</strong></div>
-          <div><span>Interface</span><strong>${escapeHtml(host?.network?.interface || "n/a")}</strong></div>
+        <div class="identity-row">
+          <div>
+            <div class="host-name">${escapeHtml(name)}</div>
+            <div class="metric" style="margin:8px 0">${blurIp(address)}</div>
+            <span class="status-pill ${!host || host.online !== true ? "down" : ""}">${!host || host.online !== true ? "Down" : "Active"}</span>
+            <div class="detail-meta">
+              <div><span>Uptime</span><strong>${formatUptime(host?.uptimeSeconds)}</strong></div>
+              <div><span>Temp</span><strong>${formatTemp(host?.tempC)}</strong></div>
+              <div><span>Interface</span><strong>${escapeHtml(host?.network?.interface || "n/a")}</strong></div>
+              <div><span>Disk I/O</span><strong>${formatRate(host?.diskIo?.readBps)} / ${formatRate(host?.diskIo?.writeBps)}</strong></div>
+            </div>
+          </div>
+          ${loadRings(host)}
         </div>
       </article>
       <div>
@@ -336,8 +439,8 @@ function renderMachine(payload, name) {
           <div class="spec-row">
             <div><div class="k">CPU</div><div class="v">${host?.coreCount != null ? `${Math.round(host.coreCount)} cores` : "n/a"}</div></div>
             <div><div class="k">Memory</div><div class="v">${formatBytes(host?.mem?.totalBytes ?? host?.mem?.total)}</div></div>
-            <div><div class="k">Disk</div><div class="v">${formatPercent(disk)}</div></div>
-            <div><div class="k">${name === "valhal" ? "RAID" : "Net"}</div><div class="v">${name === "valhal" ? formatPercent(payload.storage?.usedPercent) : formatBps(host?.network?.rxBps)}</div></div>
+            <div><div class="k">Disk</div><div class="v">${formatPercent(disk)}${host?.diskTotalBytes ? ` · ${formatBytes(host.diskTotalBytes)}` : ""}</div></div>
+            <div><div class="k">${name === "valhal" ? "RAID" : "I/O"}</div><div class="v">${name === "valhal" ? formatPercent(payload.storage?.usedPercent) : `${formatRate(host?.diskIo?.readBps)} / ${formatRate(host?.diskIo?.writeBps)}`}</div></div>
           </div>
         </article>
         <article class="detail-card">
@@ -345,18 +448,43 @@ function renderMachine(payload, name) {
             ${ringGauge(host?.cpuPercent, "CPU", PALETTE.violet)}
             ${ringGauge(host?.memPercent, "Mem", PALETTE.cyan)}
             ${ringGauge(disk, "Disk", PALETTE.amber)}
-            ${ringGauge(name === "valhal" ? payload.storage?.usedPercent : null, name === "valhal" ? "RAID" : "Net", PALETTE.magenta)}
+            ${ringGauge(name === "valhal" ? payload.storage?.usedPercent : (host?.mem?.swapPercent ?? null), name === "valhal" ? "RAID" : "Swap", PALETTE.magenta)}
           </div>
         </article>
       </div>
     </div>
     <div class="net-mid">
-      <article class="net-card"><div class="muted">CPU trend  ${formatPercent(host?.cpuPercent)}</div>${areaChart([{ points: cpuPoints.length ? cpuPoints : [{ value: num(host?.cpuPercent) ?? 0 }], tint: PALETTE.violet }])}</article>
-      <article class="net-card"><div class="muted">Memory trend  ${formatBytes(host?.mem?.usedBytes ?? host?.mem?.used)} / ${formatBytes(host?.mem?.totalBytes ?? host?.mem?.total)}</div>${areaChart([{ points: memPoints.length ? memPoints : [{ value: num(host?.memPercent) ?? 0 }], tint: PALETTE.cyan }])}</article>
+      <article class="net-card">
+        <div class="chart-head"><span class="muted">CPU</span><span>${formatPercent(host?.cpuPercent)}</span></div>
+        <div class="split-row">
+          <span>User ${formatPercent(host?.cpu?.userPct, 1)}</span>
+          <span>Sys ${formatPercent(host?.cpu?.sysPct, 1)}</span>
+          <span>I/O wait ${formatPercent(host?.cpu?.iowaitPct, 1)}</span>
+        </div>
+        ${areaChart([{ name: "CPU", points: cpuPoints, tint: PALETTE.violet }])}
+      </article>
+      <article class="net-card">
+        <div class="chart-head"><span class="muted">Memory</span><span>${formatBytes(host?.mem?.usedBytes ?? host?.mem?.used)} / ${formatBytes(host?.mem?.totalBytes ?? host?.mem?.total)}</span></div>
+        ${usageBar(host?.memPercent, PALETTE.cyan)}
+        <div class="split-row">
+          <span>Cache ${formatBytes(host?.mem?.cachedBytes)}</span>
+          <span>Available ${formatBytes(host?.mem?.available ?? host?.mem?.freeBytes)}</span>
+        </div>
+        ${areaChart([{ name: "Memory", points: memPoints, tint: PALETTE.cyan }])}
+      </article>
     </div>
     <div class="net-bot">
-      <article class="net-card"><div class="muted">Top consumers</div>${horizontalBars(consumers, "No consumers.")}</article>
-      <article class="net-card"><div class="muted">WAN history</div>${verticalBars(wanPoints.length ? wanPoints : [{ value: num(host?.network?.rxBps) ?? 0 }], PALETTE.mint)}</article>
+      <article class="net-card">
+        <div class="muted">${showingCores ? "Top CPU Cores" : "Top consumers"}</div>
+        ${showingCores ? `<div class="core-matrix">${cores.map((core) => `<div class="core-row"><span>${escapeHtml(String(core.id || "").replace("cpu", ""))}</span>${usageBar(core.totalPct, PALETTE.violet)}<strong>${formatPercent(core.totalPct)}</strong></div>`).join("") || `<p class="muted">No core samples.</p>`}</div>` : horizontalBars(consumers, "No consumers.")}
+      </article>
+      <article class="net-card">
+        <div class="chart-head"><span class="muted">${name === "valhal" ? "WAN RX / TX" : "Host RX / TX"}</span><span>${formatBps(name === "valhal" ? payload.wan?.rxBps : host?.network?.rxBps)} / ${formatBps(name === "valhal" ? payload.wan?.txBps : host?.network?.txBps)}</span></div>
+        ${areaChart([
+          { name: "RX", points: historySeries(rxHistory.slice(-16)), tint: PALETTE.cyan },
+          { name: "TX", points: historySeries(txHistory.slice(-16)), tint: PALETTE.mint },
+        ])}
+      </article>
     </div>`;
 }
 
@@ -371,17 +499,24 @@ function renderNetwork(payload) {
     value: typeof item === "number" ? item : (item.queries ?? 0),
     label: String(index),
   }));
+  const blockedHourly = (payload.adguard?.hourlyBlocked || []).map((item, index) => ({
+    value: typeof item === "number" ? item : (item.blocked ?? 0),
+    label: String(index),
+  }));
   const blocked = (payload.adguard?.topBlockedDomains || payload.adguard?.topBlocked || []).slice(0, 5).map((item, index) => ({
     name: item.name,
     value: item.count,
     tint: [PALETTE.violet, PALETTE.cyan, PALETTE.amber, PALETTE.magenta, PALETTE.mint][index % 5],
   }));
   const clients = payload.lanClients || [];
+  const peak = Math.max(...clients.map((client) => (num(client.rxBps) ?? 0) + (num(client.txBps) ?? 0)), 1);
+  const vpnHealthy = Boolean(payload.vpn?.healthy);
   return `<div class="preview-head">
       <h2>Network</h2>
       <div class="ip-pills">
         <div class="ip-pill"><span class="k">WAN</span>${blurIp(payload.wan?.ip)}</div>
         <div class="ip-pill"><span class="k">VPN</span>${blurIp(payload.vpn?.ip)}</div>
+        <span class="status-pill ${vpnHealthy ? "" : "down"}">${escapeHtml(payload.vpn?.state || (vpnHealthy ? "running" : "down"))}</span>
       </div>
     </div>
     <div class="net-top">
@@ -395,28 +530,33 @@ function renderNetwork(payload) {
           <div class="metric"><div class="k">Ping</div><div class="v">${formatPing(payload.speedtest?.pingMs)}</div></div>
           <div class="metric"><div class="k">Loss</div><div class="v">${formatPercent(payload.speedtest?.lossPct, 1)}</div></div>
         </div>
+        ${areaChart([
+          { name: "Download", points: historySeries((payload.wan?.rxHistory || []).slice(-24)), tint: PALETTE.cyan },
+          { name: "Upload", points: historySeries((payload.wan?.txHistory || []).slice(-24)), tint: PALETTE.mint },
+        ])}
       </article>
       <article class="net-card">
         <div class="muted">Connected LAN Devices  ${clients.length}</div>
-        <div class="lan-list">${clients.length ? clients.map((client) => `<div class="lan-row">
-          <div><div>${escapeHtml(client.hostname || client.device || "client")}</div><div class="sub">${escapeHtml(client.ip || "")}  ${escapeHtml(client.group || client.band || "")}</div></div>
+        <div class="lan-list">${clients.length ? clients.slice(0, 8).map((client) => `<div class="lan-row stacked">
+          <div class="lan-meta"><div>${escapeHtml(client.hostname || client.device || "client")}</div><div class="sub">${escapeHtml(client.ip || "")}  ${escapeHtml(client.band || client.group || "")}</div></div>
           <div><span style="color:${PALETTE.cyan}">${formatBps(client.rxBps)}</span>  <span style="color:${PALETTE.mint}">${formatBps(client.txBps)}</span></div>
+          ${usageBar((((num(client.rxBps) ?? 0) + (num(client.txBps) ?? 0)) / peak) * 100, PALETTE.cyan)}
         </div>`).join("") : `<p class="muted">No LAN clients.</p>`}</div>
       </article>
     </div>
     <div class="net-mid">
       <article class="net-card">
-        <div class="muted">Download / Upload  ${formatMbps(payload.speedtest?.downloadMbps)}  ${formatMbps(payload.speedtest?.uploadMbps)}</div>
+        <div class="chart-head"><span class="muted">Speedtest</span><span>${formatMbps(payload.speedtest?.downloadMbps)}  ${formatMbps(payload.speedtest?.uploadMbps)}</span></div>
         ${areaChart([
-          { points: download, tint: PALETTE.cyan },
-          { points: upload, tint: PALETTE.mint },
+          { name: "Download", points: download, tint: PALETTE.cyan },
+          { name: "Upload", points: upload, tint: PALETTE.mint },
         ])}
       </article>
       <article class="net-card">
-        <div class="muted">Ping / Jitter  ${formatPing(payload.speedtest?.pingMs)}  ${jitter.length ? formatPing(payload.speedtest?.jitterMs) : "n/a"}</div>
+        <div class="chart-head"><span class="muted">Latency</span><span>${formatPing(payload.speedtest?.pingMs)}  ${jitter.length ? formatPing(payload.speedtest?.jitterMs) : "n/a"}</span></div>
         ${areaChart([
-          { points: ping, tint: PALETTE.magenta },
-          ...(jitter.length ? [{ points: jitter, tint: PALETTE.violet }] : []),
+          { name: "Ping", points: ping, tint: PALETTE.magenta },
+          ...(jitter.length ? [{ name: "Jitter", points: jitter, tint: PALETTE.violet }] : []),
         ])}
       </article>
     </div>
@@ -429,16 +569,47 @@ function renderNetwork(payload) {
             <div class="metric"><div class="k">Queries</div><div class="v">${Math.round(num(payload.adguard?.queries) ?? 0)}</div></div>
             <div class="metric"><div class="k">Blocked</div><div class="v" style="color:${PALETTE.magenta}">${Math.round(num(payload.adguard?.blocked) ?? 0)}</div></div>
             <div class="metric"><div class="k">Allowed</div><div class="v" style="color:${PALETTE.mint}">${Math.round(num(payload.adguard?.allowed) ?? 0)}</div></div>
+            <div class="metric"><div class="k">Avg</div><div class="v">${formatPing(payload.adguard?.avgProcessingMs)}</div></div>
           </div>
         </div>
         <div class="muted" style="margin-top:12px">Top blocked domains</div>
         ${horizontalBars(blocked, "No blocked domains.")}
       </article>
       <article class="net-card">
-        <div class="muted">Hourly queries  24h</div>
-        ${verticalBars(hourly.length ? hourly : [{ value: 0 }], PALETTE.mint)}
+        <div class="muted">DNS volume  24h</div>
+        ${legend([{ name: "Queries", tint: PALETTE.mint }, { name: "Blocked", tint: PALETTE.magenta }])}
+        ${verticalBars(hourly, PALETTE.mint, blockedHourly, PALETTE.magenta)}
       </article>
     </div>`;
+}
+
+function streamMap(streams) {
+  const pins = (streams || []).filter((stream) => num(stream.lat) !== null && (num(stream.lon) !== null || num(stream.lng) !== null));
+  const world = "M40 78c18-22 46-28 70-18 10 18 8 34-6 46-22 8-48 4-64-10-8-8-8-12 0-18zm92-18c22-8 48-4 62 12 4 16-8 30-26 34-20 2-40-8-46-24-2-10 2-18 10-22zm-28 52c16-4 34 2 40 16-8 14-28 18-44 10-8-8-6-20 4-26zm118-62c20-10 48-6 60 12 2 16-12 28-30 30-22 2-42-10-46-26 0-8 6-14 16-16zm-18 48c18-6 40 0 48 16-10 16-34 20-50 10-8-10-8-20 2-26zM292 86c14-8 30-4 36 8-6 12-22 16-36 10-6-6-6-14 0-18z";
+  const markers = pins.map((stream) => {
+    const lon = num(stream.lng) ?? num(stream.lon) ?? 0;
+    const lat = num(stream.lat) ?? 0;
+    const x = ((lon + 180) / 360) * 360;
+    const y = ((90 - lat) / 180) * 180;
+    const label = stream.city || stream.country || stream.title || "stream";
+    return `<g>
+      <circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="3.2" fill="${PALETTE.cyan}"></circle>
+      <text x="${(x + 5).toFixed(1)}" y="${(y - 4).toFixed(1)}" fill="#d7deee" font-size="8">${escapeHtml(label)}</text>
+    </g>`;
+  }).join("");
+  return `<div class="world-map"><svg viewBox="0 0 360 180" aria-hidden="true">
+    <rect width="360" height="180" fill="#07080D"></rect>
+    <path d="${world}" fill="#161C36" stroke="#243056" stroke-width="1"></path>
+    ${markers}
+  </svg></div>`;
+}
+
+function playbackBadge(stream) {
+  const value = String(stream.playback || stream.status || "").toLowerCase();
+  if (value.includes("transcode")) return "Transcode";
+  if (value.includes("direct")) return "Direct";
+  if (value.includes("pause")) return "Paused";
+  return stream.playback || stream.status || "playing";
 }
 
 function renderMedia(payload) {
@@ -447,16 +618,21 @@ function renderMedia(payload) {
   const active = streams.active || [];
   const recent = streams.recent || [];
   const requests = media.seerr?.requests || [];
-  const pipe = [
-    ["SABnzbd", `${media.sabnzbd?.queueCount ?? 0} queued  ${media.sabnzbd?.speed || "n/a"}`],
-    ["Tdarr", `workers ${media.tdarr?.workers ?? 0}  fps ${media.tdarr?.fps != null ? compactDecimal(media.tdarr.fps) : "n/a"}  queue ${media.tdarr?.queue ?? 0}`],
-    ["Sonarr", `queue ${media.sonarr?.queueCount ?? 0}`],
-    ["Radarr", `queue ${media.radarr?.queueCount ?? 0}`],
-  ];
-  const streamRows = (list, empty) => list.length
-    ? list.map((stream) => `<div class="stream-row"><div><div>${escapeHtml(stream.title || "Untitled")}</div>
-        <div class="sub">${escapeHtml(stream.user || "Unknown")}  ${escapeHtml(stream.client || "")}  ${escapeHtml(stream.status || stream.playback || "")}  ${formatMbps(stream.bitrateMbps)}</div></div></div>`).join("")
-    : `<p class="muted">${empty}</p>`;
+  const streamCards = active.length
+    ? active.map((stream) => `<div class="stream-card">
+        <div class="stream-top"><strong>${escapeHtml(stream.title || "Untitled")}</strong><span class="status-pill ${/transcode/i.test(stream.playback || "") ? "warn" : ""}">${escapeHtml(playbackBadge(stream))}</span></div>
+        <div class="sub">${escapeHtml(stream.user || "Unknown")}  ${escapeHtml(stream.client || "")}  ${escapeHtml([stream.city, stream.country].filter(Boolean).join(", ") || "Unknown location")}  ${formatMbps(stream.bitrateMbps)}</div>
+        ${usageBar(stream.progressPercent, PALETTE.cyan)}
+      </div>`).join("")
+    : `<p class="muted">No active streams.</p>`;
+  const bitrateRows = (active.length ? active : recent.slice(0, 8))
+    .filter((stream) => num(stream.bitrateMbps) !== null)
+    .map((stream, index) => ({
+      name: stream.title || "Untitled",
+      value: stream.bitrateMbps,
+      display: formatMbps(stream.bitrateMbps),
+      tint: [PALETTE.cyan, PALETTE.violet, PALETTE.mint, PALETTE.amber, PALETTE.magenta][index % 5],
+    }));
   return `<div class="preview-head">
       <h2>Media</h2>
       <div style="color:${PALETTE.mint}">${streams.activeCount ?? active.length} active  ${formatMbps(streams.totalMbps)}</div>
@@ -464,9 +640,9 @@ function renderMedia(payload) {
     <div class="media-top">
       <article class="media-card">
         <div class="muted">Active streams</div>
-        <div class="stream-list">${streamRows(active, "No active streams.")}</div>
-        <div class="muted" style="margin-top:14px">Recent streams</div>
-        <div class="stream-list">${streamRows(recent.slice(0, 8), "No recent streams.")}</div>
+        <div class="stream-list">${streamCards}</div>
+        <div class="muted" style="margin-top:14px">Stream map</div>
+        ${streamMap(active.concat(recent))}
       </article>
       <div>
         <article class="media-card" style="margin-bottom:12px">
@@ -479,52 +655,79 @@ function renderMedia(payload) {
           <div class="req-list">${requests.slice(0, 6).map((item) => `<div class="req-row"><div>${escapeHtml(item.title)}</div><div class="sub">${escapeHtml(item.requestedBy)}  ${escapeHtml(item.status)}</div></div>`).join("") || `<p class="muted">No requests.</p>`}</div>
         </article>
         <article class="media-card">
-          <div class="muted">Pipeline</div>
-          <div class="pipe-list">${pipe.map(([name, value]) => `<div class="pipe-row"><strong>${name}</strong><span class="muted">${escapeHtml(value)}</span></div>`).join("")}</div>
+          <div class="muted">SABnzbd ${media.sabnzbd?.paused ? "paused" : escapeHtml(media.sabnzbd?.status || "")}</div>
+          <div class="sub">Remaining ${escapeHtml(media.sabnzbd?.remaining || "n/a")}  ${escapeHtml(media.sabnzbd?.speed || "")}</div>
+          <div class="pipe-list">${(media.sabnzbd?.downloads || []).map((item) => `<div class="sab-row"><div class="pipe-row"><span>${escapeHtml(item.title)}</span><span class="muted">${escapeHtml(item.status)}  ${formatPercent(item.percentage)}  ${escapeHtml(item.timeleft || "")}</span></div>${usageBar(item.percentage, media.sabnzbd?.paused ? PALETTE.amber : PALETTE.violet)}</div>`).join("") || `<p class="muted">Queue empty.</p>`}</div>
         </article>
       </div>
     </div>
     <div class="media-bot">
       <article class="media-card">
-        <div class="muted">SABnzbd downloads</div>
-        <div class="pipe-list">${(media.sabnzbd?.downloads || []).map((item) => `<div class="pipe-row"><span>${escapeHtml(item.title)}</span><span class="muted">${escapeHtml(item.status)}  ${formatPercent(item.percentage)}</span></div>`).join("") || `<p class="muted">Queue empty.</p>`}</div>
+        <div class="muted">Stream bitrate</div>
+        ${horizontalBars(bitrateRows, "No active streams.")}
       </article>
       <article class="media-card">
-        <div class="muted">Sonarr / Radarr</div>
-        <div class="pipe-list">${[...(media.sonarr?.items || []).map((item) => ({ ...item, kind: "Sonarr" })), ...(media.radarr?.items || []).map((item) => ({ ...item, kind: "Radarr" }))].slice(0, 8).map((item) => `<div class="pipe-row"><span>${escapeHtml(item.kind)}  ${escapeHtml(item.title)}</span><span class="muted">${escapeHtml(item.status || "")}</span></div>`).join("") || `<p class="muted">No queued titles.</p>`}</div>
+        <div class="muted">Top users</div>
+        ${horizontalBars((streams.users || []).slice(0, 6).map((user, index) => ({ name: user.name, value: user.plays, tint: [PALETTE.cyan, PALETTE.violet, PALETTE.mint, PALETTE.amber][index % 4] })), "No user stats.")}
+        <div class="muted" style="margin-top:12px">Sonarr / Radarr</div>
+        <div class="pipe-list">${[...(media.sonarr?.items || []).map((item) => ({ ...item, kind: "Sonarr" })), ...(media.radarr?.items || []).map((item) => ({ ...item, kind: "Radarr" }))].slice(0, 6).map((item) => `<div class="pipe-row"><span>${escapeHtml(item.kind)}  ${escapeHtml(item.title)}</span><span class="muted">${escapeHtml(item.status || "")}</span></div>`).join("") || `<p class="muted">No queued titles.</p>`}</div>
       </article>
     </div>`;
 }
 
+function containerRank(item) {
+  if (!item.healthy || String(item.state || "") !== "running") return 0;
+  const cpu = num(item.cpuPct ?? item.cpuPercent) ?? 0;
+  const mem = num(item.memPct ?? item.memPercent) ?? 0;
+  if (cpu >= 40 || mem >= 70) return 1;
+  return 2;
+}
+
 function renderContainers(payload) {
-  const items = payload.containers?.items || [];
+  const items = [...(payload.containers?.items || [])].sort((a, b) => {
+    const rank = containerRank(a) - containerRank(b);
+    if (rank !== 0) return rank;
+    return (num(b.cpuPct ?? b.cpuPercent) ?? 0) - (num(a.cpuPct ?? a.cpuPercent) ?? 0);
+  });
   const filtered = items.filter((item) => {
     if (previewState.filter === "Healthy") return Boolean(item.healthy);
     if (previewState.filter === "Attention") return !item.healthy;
     return true;
   });
+  const pageSize = previewState.tv ? 8 : 12;
+  const pageCount = Math.max(1, Math.ceil(filtered.length / pageSize));
+  if (previewState.page >= pageCount) previewState.page = pageCount - 1;
+  const pageItems = filtered.slice(previewState.page * pageSize, previewState.page * pageSize + pageSize);
+  const healthyPct = payload.containers?.total ? ((payload.containers.healthy ?? 0) / payload.containers.total) * 100 : 0;
+  const topCpu = [...items].sort((a, b) => (num(b.cpuPct ?? b.cpuPercent) ?? 0) - (num(a.cpuPct ?? a.cpuPercent) ?? 0))[0];
+  const topMem = [...items].sort((a, b) => (num(b.memPct ?? b.memPercent) ?? 0) - (num(a.memPct ?? a.memPercent) ?? 0))[0];
   return `<div class="preview-head">
       <h2>Containers</h2>
       <div style="color:${PALETTE.mint}">${payload.containers?.healthy ?? 0} healthy / ${payload.containers?.total ?? items.length}</div>
     </div>
+    <div class="container-summary">
+      ${donut(healthyPct, PALETTE.mint)}
+      <div class="metric"><div class="k">Top CPU</div><div class="v">${escapeHtml(topCpu?.name || "n/a")}  ${formatPercent(topCpu?.cpuPct ?? topCpu?.cpuPercent, 1)}</div></div>
+      <div class="metric"><div class="k">Top RAM</div><div class="v">${escapeHtml(topMem?.name || "n/a")}  ${formatPercent(topMem?.memPct ?? topMem?.memPercent, 1)}</div></div>
+    </div>
     <div class="preview-filter">
       ${["All", "Healthy", "Attention"].map((name) => `<button type="button" data-filter="${name}" class="${previewState.filter === name ? "active" : ""}">${name}</button>`).join("")}
+      ${pageCount > 1 ? `<button type="button" data-page="prev">Previous</button><span class="muted">Page ${previewState.page + 1} / ${pageCount}</span><button type="button" data-page="next">Next</button>` : ""}
     </div>
-    <div class="container-grid">${filtered.map((item) => `<article class="container-card">
+    <div class="container-grid">${pageItems.map((item) => `<article class="container-card">
       ${ringGauge(item.cpuPct ?? item.cpuPercent, "CPU", PALETTE.violet)}
       <div style="flex:1">
         <div class="host-top" style="margin-bottom:6px">
           <strong>${escapeHtml(item.name || "container")}</strong>
           <span class="status-pill ${item.healthy ? "" : "warn"}">${escapeHtml(item.healthy ? "Active" : (item.health || item.state || "attention"))}</span>
         </div>
-        <div class="muted" style="font-size:0.78rem;margin-bottom:6px">${formatUptime(item.uptimeSeconds ?? item.uptime)}</div>
+        ${usageBar(item.memPct ?? item.memPercent, PALETTE.cyan)}
+        <div class="muted" style="font-size:0.78rem;margin:6px 0">${formatUptime(item.uptimeSeconds ?? item.uptime)}  RAM ${formatPercent(item.memPct ?? item.memPercent, 1)}</div>
         <div class="container-metrics">
-          <span>CPU ${formatPercent(item.cpuPct ?? item.cpuPercent, 1)}</span>
-          <span>RAM ${formatPercent(item.memPct ?? item.memPercent, 1)}</span>
-          <span>RX ${formatBytes(item.netRxBytes)}</span>
-          <span>TX ${formatBytes(item.netTxBytes)}</span>
-          <span>Read ${formatBytes(item.blockReadBytes)}</span>
-          <span>Write ${formatBytes(item.blockWriteBytes)}</span>
+          <span>RX ${formatBps(item.netRxBps)}</span>
+          <span>TX ${formatBps(item.netTxBps)}</span>
+          <span>Read ${formatRate(item.blockReadBps)}</span>
+          <span>Write ${formatRate(item.blockWriteBps)}</span>
         </div>
       </div>
     </article>`).join("") || `<p class="muted">No containers match this filter.</p>`}</div>`;
@@ -578,6 +781,7 @@ function bind(root) {
     if (!target) return;
     if (target.dataset.section) {
       previewState.section = target.dataset.section;
+      previewState.page = 0;
       if (previewState.section !== "status") previewState.host = null;
       paint();
     }
@@ -593,6 +797,15 @@ function bind(root) {
     }
     if (target.dataset.filter) {
       previewState.filter = target.dataset.filter;
+      previewState.page = 0;
+      paint();
+    }
+    if (target.dataset.page === "prev") {
+      previewState.page = Math.max(0, previewState.page - 1);
+      paint();
+    }
+    if (target.dataset.page === "next") {
+      previewState.page += 1;
       paint();
     }
     if (target.dataset.tv) {
@@ -615,6 +828,7 @@ window.LuxPreview = {
     previewState.payload = null;
     previewState.error = "";
     previewState.host = null;
+    previewState.page = 0;
     paint();
   },
   showLoading() {

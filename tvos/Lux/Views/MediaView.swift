@@ -21,29 +21,24 @@ struct MediaSectionView: View {
             } else {
                 GeometryReader { geo in
                     let gap: CGFloat = 12
-                    let topH = geo.size.height * 0.42
+                    let topH = geo.size.height * 0.46
                     let botH = geo.size.height - topH - gap
                     VStack(spacing: gap) {
                         HStack(alignment: .top, spacing: gap) {
-                            streamsCard.frame(width: geo.size.width * 0.48, height: topH)
+                            streamsCard.frame(width: geo.size.width * 0.50, height: topH)
                             VStack(spacing: gap) {
                                 seerrCard
                                 pipelineCard
                             }
-                            .frame(width: geo.size.width * 0.52 - gap, height: topH)
+                            .frame(width: geo.size.width * 0.50 - gap, height: topH)
                         }
                         HStack(spacing: gap) {
                             SectionCard(title: "Stream bitrate") {
-                                AreaTrendChart(
-                                    title: "Active streams",
-                                    metric: LuxFormat.mbps(store.payload.streams.totalMbps),
-                                    points: bitratePoints,
-                                    tint: LuxTheme.accent
-                                )
+                                HorizontalBreakdownChart(title: "", rows: bitrateRows, unitSuffix: " Mbps", emptyLabel: "No active streams")
                             }
                             .frame(width: (geo.size.width - gap) / 2, height: botH)
-                            SectionCard(title: "Pipeline") {
-                                HorizontalBreakdownChart(title: "Queue breakdown", rows: pipelineRows)
+                            SectionCard(title: "Downloads and users") {
+                                downloadsAndUsers
                             }
                             .frame(width: (geo.size.width - gap) / 2, height: botH)
                         }
@@ -56,12 +51,13 @@ struct MediaSectionView: View {
     private var streamsCard: some View {
         SectionCard(title: "Plex streams") {
             VStack(alignment: .leading, spacing: 10) {
-                ForEach(store.payload.streams.active.prefix(3)) { stream in
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(stream.title).font(.system(size: 20, weight: .semibold)).foregroundStyle(LuxTheme.text).lineLimit(1)
-                        Text("\(stream.user)  \(stream.client)  \(stream.status)  \(LuxFormat.mbps(stream.bitrateMbps))")
-                            .font(.system(size: 14))
-                            .foregroundStyle(LuxTheme.muted)
+                if store.payload.streams.active.isEmpty {
+                    Text("No active streams")
+                        .font(.system(size: 16, weight: .semibold))
+                        .foregroundStyle(LuxTheme.muted)
+                } else {
+                    ForEach(store.payload.streams.active.prefix(3)) { stream in
+                        streamCard(stream)
                     }
                 }
                 Button {
@@ -73,6 +69,24 @@ struct MediaSectionView: View {
                 }
                 .buttonStyle(WallboardCardStyle())
             }
+        }
+    }
+
+    private func streamCard(_ stream: StreamItem) -> some View {
+        VStack(alignment: .leading, spacing: 5) {
+            HStack {
+                Text(stream.title)
+                    .font(.system(size: 18, weight: .semibold))
+                    .foregroundStyle(LuxTheme.text)
+                    .lineLimit(1)
+                Spacer()
+                StatusPill(text: playbackBadge(stream), tint: playbackTint(stream))
+            }
+            Text("\(stream.user)  \(stream.client)  \(locationLabel(stream))  \(LuxFormat.mbps(stream.bitrateMbps))")
+                .font(.system(size: 13))
+                .foregroundStyle(LuxTheme.muted)
+                .lineLimit(1)
+            UsageBar(percent: stream.progressPercent, tint: LuxTheme.accent)
         }
     }
 
@@ -97,27 +111,87 @@ struct MediaSectionView: View {
 
     private var pipelineCard: some View {
         SectionCard(title: "Ingest") {
-            row("SABnzbd", "\(store.payload.media.sabnzbd.queueCount) queued  \(store.payload.media.sabnzbd.speed)")
+            row("SABnzbd", sabLabel)
+            ForEach(store.payload.media.sabnzbd.downloads.prefix(2)) { item in
+                VStack(alignment: .leading, spacing: 4) {
+                    HStack {
+                        Text(item.title).foregroundStyle(LuxTheme.text).lineLimit(1)
+                        Spacer()
+                        Text("\(LuxFormat.percent(item.percentage))  \(item.timeleft)")
+                            .foregroundStyle(LuxTheme.muted)
+                    }
+                    .font(.system(size: 13, weight: .semibold))
+                    UsageBar(percent: item.percentage, tint: store.payload.media.sabnzbd.paused ? LuxTheme.warn : LuxTheme.violet)
+                }
+            }
             row("Tdarr", "workers \(store.payload.media.tdarr.workers)  fps \(store.payload.media.tdarr.fps.map { LuxFormat.compactDecimal($0) } ?? "n/a")  queue \(store.payload.media.tdarr.queue)")
             row("Sonarr", "queue \(store.payload.media.sonarr.queueCount)")
             row("Radarr", "queue \(store.payload.media.radarr.queueCount)")
         }
     }
 
-    private var bitratePoints: [ChartPoint] {
+    private var downloadsAndUsers: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            if store.payload.media.sabnzbd.paused {
+                StatusPill(text: "Paused", tint: LuxTheme.warn)
+            }
+            Text("Remaining \(store.payload.media.sabnzbd.remaining.isEmpty ? "n/a" : store.payload.media.sabnzbd.remaining)")
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundStyle(LuxTheme.muted)
+            ForEach(store.payload.media.sabnzbd.downloads.prefix(3)) { item in
+                VStack(alignment: .leading, spacing: 4) {
+                    HStack {
+                        Text(item.title).foregroundStyle(LuxTheme.text).lineLimit(1)
+                        Spacer()
+                        Text("\(item.status)  \(LuxFormat.percent(item.percentage))")
+                            .foregroundStyle(LuxTheme.muted)
+                    }
+                    .font(.system(size: 13, weight: .semibold))
+                    UsageBar(percent: item.percentage, tint: LuxTheme.violet)
+                }
+            }
+            Text("Top users")
+                .font(.system(size: 13, weight: .bold))
+                .foregroundStyle(LuxTheme.muted)
+            HorizontalBreakdownChart(
+                title: "",
+                rows: store.payload.streams.users.prefix(4).enumerated().map { index, user in
+                    NamedBar(name: user.name, value: Double(user.plays), tint: [LuxTheme.accent, LuxTheme.violet, LuxTheme.mint, LuxTheme.warn][index % 4])
+                },
+                emptyLabel: "No user stats"
+            )
+        }
+    }
+
+    private var bitrateRows: [NamedBar] {
         let active = ChartSeries.bitrateSamples(store.payload.streams.active, prefix: "bitrate")
         if !active.isEmpty { return active }
         return ChartSeries.bitrateSamples(Array(store.payload.streams.recent.prefix(8)), prefix: "bitrate")
     }
 
-    private var pipelineRows: [NamedBar] {
-        [
-            NamedBar(name: "SABnzbd", value: Double(store.payload.media.sabnzbd.queueCount), tint: LuxTheme.violet),
-            NamedBar(name: "Tdarr", value: Double(store.payload.media.tdarr.queue), tint: LuxTheme.accent),
-            NamedBar(name: "Sonarr", value: Double(store.payload.media.sonarr.queueCount), tint: LuxTheme.warn),
-            NamedBar(name: "Radarr", value: Double(store.payload.media.radarr.queueCount), tint: LuxTheme.magenta),
-            NamedBar(name: "Seerr", value: Double(store.payload.media.seerr.pending), tint: LuxTheme.mint),
-        ]
+    private var sabLabel: String {
+        let paused = store.payload.media.sabnzbd.paused ? "paused" : store.payload.media.sabnzbd.status
+        return "\(store.payload.media.sabnzbd.queueCount) queued  \(store.payload.media.sabnzbd.speed)  \(paused)"
+    }
+
+    private func playbackBadge(_ stream: StreamItem) -> String {
+        let value = stream.playback.lowercased()
+        if value.contains("transcode") { return "Transcode" }
+        if value.contains("direct") { return "Direct" }
+        if value.contains("pause") { return "Paused" }
+        return stream.playback.isEmpty ? stream.status : stream.playback
+    }
+
+    private func playbackTint(_ stream: StreamItem) -> Color {
+        let value = stream.playback.lowercased()
+        if value.contains("transcode") { return LuxTheme.warn }
+        if value.contains("pause") { return LuxTheme.violet }
+        return LuxTheme.mint
+    }
+
+    private func locationLabel(_ stream: StreamItem) -> String {
+        let parts = [stream.city, stream.country].filter { !$0.isEmpty }
+        return parts.isEmpty ? "Unknown location" : parts.joined(separator: ", ")
     }
 
     private func row(_ name: String, _ value: String) -> some View {
@@ -126,6 +200,6 @@ struct MediaSectionView: View {
             Spacer()
             Text(value).foregroundStyle(LuxTheme.muted).lineLimit(1)
         }
-        .font(.system(size: 16, weight: .semibold))
+        .font(.system(size: 15, weight: .semibold))
     }
 }

@@ -75,7 +75,10 @@ enum DemoData {
                     usedBytes: mem / 100 * 34_359_738_368,
                     cachedBytes: 6_400_000_000,
                     totalBytes: 34_359_738_368,
-                    usedPct: mem
+                    usedPct: mem,
+                    swapUsedBytes: 1_200_000_000,
+                    swapTotalBytes: 8_589_934_592,
+                    swapPercent: 14
                 ),
                 system: HostSystem(load1: load, load5: load * 0.82, load15: load * 0.7, uptime: uptime, nCpus: Double(coreCount), time: nil),
                 network: HostNetwork(
@@ -87,7 +90,13 @@ enum DemoData {
                     retransPct: 0.18,
                     tcpActive: 42,
                     tcpPassive: 18,
-                    tcpFails: 1
+                    tcpFails: 1,
+                    rxHistory: (0..<16).map { i in
+                        HistoryPoint(time: "rx-\(name)-\(i)", value: max(80_000, rxBps * (0.72 + Double((i * 5) % 9) / 20)))
+                    },
+                    txHistory: (0..<16).map { i in
+                        HistoryPoint(time: "tx-\(name)-\(i)", value: max(20_000, txBps * (0.68 + Double((i * 3) % 7) / 18)))
+                    }
                 ),
                 diskIo: HostDiskIo(readBps: readBps, writeBps: writeBps, readTotalBytes: 812_000_000_000, writeTotalBytes: 244_000_000_000),
                 cpuPercent: cpu,
@@ -103,7 +112,11 @@ enum DemoData {
                 },
                 memHistory: (0..<16).map { i in
                     HistoryPoint(time: "mem-\(name)-\(i)", value: min(96, max(8, mem + Double((i * 5) % 9) - 4)))
-                }
+                },
+                diskPercent: name == "valhal" ? 42 : 38 + Double(name.count),
+                diskUsedBytes: name == "valhal" ? 420_000_000_000 : 180_000_000_000,
+                diskTotalBytes: name == "valhal" ? 1_000_000_000_000 : 512_000_000_000,
+                diskPath: name == "valhal" ? "/" : "/"
             )
         }
 
@@ -115,8 +128,8 @@ enum DemoData {
         ]
 
         let streamsActive = [
-            StreamItem(id: "s1", user: "David", title: "Dune: Part Two", client: "Apple TV", playback: "playing", bitrateMbps: 24.5, progressPercent: 42, lat: 51.5074, lon: -0.1278, lng: -0.1278, status: "playing", city: "London", country: "GB"),
-            StreamItem(id: "s2", user: "Freya", title: "The Bear - S3E4", client: "iPhone", playback: "playing", bitrateMbps: 8.2, progressPercent: 67, lat: 53.4808, lon: -2.2426, lng: -2.2426, status: "playing", city: "Manchester", country: "GB"),
+            StreamItem(id: "s1", user: "David", title: "Dune: Part Two", client: "Apple TV", playback: "direct play", bitrateMbps: 24.5, progressPercent: 42, lat: 51.5074, lon: -0.1278, lng: -0.1278, status: "playing", city: "London", country: "GB"),
+            StreamItem(id: "s2", user: "Freya", title: "The Bear - S3E4", client: "iPhone", playback: "transcode", bitrateMbps: 8.2, progressPercent: 67, lat: 53.4808, lon: -2.2426, lng: -2.2426, status: "playing", city: "Manchester", country: "GB"),
             StreamItem(id: "s3", user: "Kids", title: "Bluey", client: "iPad", playback: "paused", bitrateMbps: 4.1, progressPercent: 18, lat: 51.4545, lon: -2.5879, lng: -2.5879, status: "paused", city: "Bristol", country: "GB"),
         ]
         let streamsRecent = [
@@ -167,6 +180,10 @@ enum DemoData {
                 netTxBytes: 40_000_000 + Double(index) * 3_000_000,
                 blockReadBytes: 90_000_000 + Double(index) * 4_000_000,
                 blockWriteBytes: 22_000_000 + Double(index) * 1_500_000,
+                netRxBps: 180_000 + Double(index) * 42_000,
+                netTxBps: 60_000 + Double(index) * 18_000,
+                blockReadBps: 90_000 + Double(index) * 12_000,
+                blockWriteBps: 30_000 + Double(index) * 6_000,
                 uptimeSeconds: row.3,
                 uptime: row.3
             )
@@ -178,7 +195,26 @@ enum DemoData {
         return DashboardPayload(
             generatedAt: ISO8601DateFormatter().string(from: Date()),
             cacheTtlSeconds: 30,
-            sources: [:],
+            sources: [
+                "influxdb": SourceStatus(id: "influxdb", name: "InfluxDB", enabled: true, status: "ok"),
+                "docker": SourceStatus(id: "docker", name: "Docker", enabled: true, status: "ok"),
+                "adguard": SourceStatus(id: "adguard", name: "AdGuard", enabled: true, status: "ok"),
+                "sleipnir": SourceStatus(id: "sleipnir", name: "Sleipnir", enabled: true, status: "ok"),
+                "xyops": SourceStatus(id: "xyops", name: "xyOps", enabled: true, status: "ok"),
+                "plex": SourceStatus(id: "plex", name: "Plex", enabled: true, status: "ok"),
+                "tracearr": SourceStatus(id: "tracearr", name: "Tracearr", enabled: true, status: "ok"),
+                "gluetun": SourceStatus(id: "gluetun", name: "Gluetun", enabled: true, status: "ok"),
+                "seerr": SourceStatus(id: "seerr", name: "Seerr", enabled: true, status: "ok"),
+                "sonarr": SourceStatus(id: "sonarr", name: "Sonarr", enabled: true, status: "ok"),
+                "radarr": SourceStatus(id: "radarr", name: "Radarr", enabled: true, status: "ok"),
+                "sabnzbd": SourceStatus(id: "sabnzbd", name: "SABnzbd", enabled: true, status: "ok"),
+                "tdarr": SourceStatus(id: "tdarr", name: "Tdarr", enabled: true, status: "ok"),
+                "tautulli": SourceStatus(id: "tautulli", name: "Tautulli", enabled: true, status: "ok"),
+                "immich": SourceStatus(id: "immich", name: "Immich", enabled: true, status: "ok"),
+                "maintainerr": SourceStatus(id: "maintainerr", name: "Maintainerr", enabled: true, status: "ok"),
+                "glance": SourceStatus(id: "glance", name: "Glance", enabled: true, status: "ok"),
+                "homeassistant": SourceStatus(id: "homeassistant", name: "Home Assistant", enabled: true, status: "unreachable"),
+            ],
             hosts: hosts,
             wan: WanInfo(ip: "203.0.113.44", publicIp: "203.0.113.44", rxBytes: 9_812_334_221, txBytes: 2_441_002_110, rxBps: 86_000_000, txBps: 14_000_000, rxHistory: rx, txHistory: tx),
             vpn: VpnInfo(ip: "198.51.100.27", state: "running", healthy: true),
@@ -292,6 +328,7 @@ enum DemoData {
             xyops: XyOpsInfo(
                 alerts: [
                     XyAlert(id: "a1", title: "Disk temp high", message: "sdd is 37 C", severity: "warning", host: "valhal", active: false),
+                    XyAlert(id: "a2", title: "Backup window", message: "Nightly snapshot running", severity: "info", host: "odin", active: false),
                 ],
                 activeCount: 0,
                 servers: [
