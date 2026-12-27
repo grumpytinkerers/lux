@@ -35,4 +35,14 @@ When a token is configured, send `Authorization: Bearer <token>` or `X-API-Key: 
 
 - `server/` collector, API, and web UI
 - `Dockerfile` multi-stage image
-- `tvos/` reserved for the upcoming Apple TV app
+- `tvos/` native Apple TV wallboard (XcodeGen + SwiftUI)
+
+## Apple TV
+
+On Mjolnir, generate and build the tvOS app with:
+
+```bash
+cd tvos
+xcodegen generate
+xcodebuild -project Lux.xcodeproj -scheme Lux -destination "generic/platform=tvOS Simulator" -configuration Debug build
+```

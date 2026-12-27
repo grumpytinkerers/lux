@@ -36,8 +36,13 @@ export function sourceHeaders(id: string, stored: StoredSource): Record<string, 
     case "xyops":
     case "tdarr":
     case "maintainerr":
-    case "sleipnir":
       if (stored.secrets.apiKey) headers["X-API-Key"] = stored.secrets.apiKey;
+      break;
+    case "sleipnir":
+      if (stored.secrets.apiKey) {
+        headers["X-API-Key"] = stored.secrets.apiKey;
+        headers.Authorization = `Bearer ${stored.secrets.apiKey}`;
+      }
       break;
     case "adguard":
       if (stored.extras.username && stored.secrets.password) {

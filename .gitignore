@@ -28,3 +28,8 @@ CLAUDE.md
 coverage/
 .vite/
 *.tsbuildinfo
+
+# Generated Xcode project (Mjolnir runs xcodegen)
+tvos/Lux.xcodeproj/
+tvos/DerivedData/
+xcuserdata/

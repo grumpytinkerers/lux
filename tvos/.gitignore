@@ -1,0 +1,5 @@
+Lux.xcodeproj/
+DerivedData/
+xcuserdata/
+*.xcuserstate
+.DS_Store

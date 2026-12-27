@@ -39,6 +39,9 @@ describe("collector and api shaping", () => {
     updateSource("influxdb", { fields: { token: "influx-token" } });
     updateSource("plex", { fields: { token: "plex-token" } });
     updateSource("tautulli", { fields: { apiKey: "tautulli-key" } });
+    updateSource("adguard", { fields: { username: "admin", password: "adguard-pass" } });
+    updateSource("tracearr", { fields: { token: "tracearr-token" } });
+    updateSource("sleipnir", { fields: { apiKey: "sleipnir-key" } });
 
     const seenSql: string[] = [];
     setFetch(async (input) => {
@@ -66,16 +69,19 @@ describe("collector and api shaping", () => {
           return jsonResponse([{ time: "2026-12-27T11:00:00Z", host: "odin", interface: "eth0", bytes_recv: 10, bytes_sent: 20 }]);
         }
         if (q.includes("FROM mdstat")) {
-          return jsonResponse([{ time: "2026-12-27T11:00:00Z", host: "odin", device: "md0" }]);
+          return jsonResponse([{ time: "2026-12-27T11:00:00Z", host: "valhal", device: "md0", activity_state: "clean", level: "raid5", active: 5 }]);
         }
         if (q.includes("FROM smart")) {
-          return jsonResponse([]);
+          return jsonResponse([{ time: "2026-12-27T11:00:00Z", host: "valhal", device: "sda", temp_c: 36, health_ok: true }]);
         }
         if (q.includes("FROM router_wan")) {
-          return jsonResponse([{ time: "2026-12-27T11:00:00Z", ip: "203.0.113.10" }]);
+          return jsonResponse([
+            { time: "2026-12-27T11:00:00Z", ip: "203.0.113.10", bytes_recv: 2000, bytes_sent: 1000 },
+            { time: "2026-12-27T10:59:00Z", ip: "203.0.113.10", bytes_recv: 1000, bytes_sent: 500 },
+          ]);
         }
         if (q.includes("FROM lan_clients")) {
-          return jsonResponse([{ time: "2026-12-27T11:00:00Z", mac: "aa:bb", ip: "10.0.0.20" }]);
+          return jsonResponse([{ time: "2026-12-27T11:00:00Z", hostname: "appletv", mac: "aa:bb", ip: "10.0.0.20", bytes_recv: 50, bytes_sent: 25 }]);
         }
         if (q.includes("FROM gluetun_publicip")) {
           return jsonResponse([{ time: "2026-12-27T11:00:00Z", public_ip: "198.51.100.9" }]);
@@ -88,14 +94,57 @@ describe("collector and api shaping", () => {
         }
         return jsonResponse([]);
       }
+      if (url.includes("docker-socket-proxy") && url.includes("/stats")) {
+        return jsonResponse({
+          cpu_stats: { cpu_usage: { total_usage: 200 }, system_cpu_usage: 2000, online_cpus: 2 },
+          precpu_stats: { cpu_usage: { total_usage: 100 }, system_cpu_usage: 1000 },
+          memory_stats: { usage: 2000, limit: 8000, stats: { cache: 0 } },
+        });
+      }
       if (url.includes("docker-socket-proxy")) {
-        return jsonResponse([{ Id: "abc", Names: ["/plex"], Image: "plex", State: "running", Status: "Up" }]);
+        return jsonResponse([{ Id: "abc", Names: ["/plex"], Image: "plex", State: "running", Status: "Up 2 hours", Created: 1700000000 }]);
       }
       if (url.includes("plex:32400")) {
         return jsonResponse({ MediaContainer: { size: 1 } });
       }
       if (url.includes("tautulli")) {
         return jsonResponse({ response: { data: { stream_count: 1 } } });
+      }
+      if (url.includes("sleipnir") && url.includes("/results/latest")) {
+        return jsonResponse({ data: { id: 9, download: 125000000, upload: 25000000, ping: 8.2, status: "completed", created_at: "2026-12-27 11:00:00" } });
+      }
+      if (url.includes("sleipnir") && url.includes("/results")) {
+        return jsonResponse({
+          data: [
+            { id: 9, download: 125000000, upload: 25000000, ping: 8.2, status: "completed", created_at: "2026-12-27 11:00:00" },
+            { id: 8, download: 120000000, upload: 24000000, ping: 8.8, status: "completed", created_at: "2026-12-27 10:00:00" },
+          ],
+        });
+      }
+      if (url.includes("/control/stats")) {
+        return jsonResponse({
+          num_dns_queries: 1000,
+          num_blocked_filtering: 200,
+          top_blocked_domains: [{ "ads.example": 40 }],
+        });
+      }
+      if (url.includes("/api/v1/public/streams") || url.includes("/api/v2/public/streams")) {
+        return jsonResponse({
+          data: [
+            {
+              id: "s1",
+              username: "David",
+              mediaTitle: "Arrival",
+              player: "Apple TV",
+              state: "playing",
+              bitrate: 18000,
+              geoLat: 51.5,
+              geoLon: -0.12,
+              geoCity: "London",
+            },
+          ],
+          summary: { total: 1, totalBitrate: "18.0 Mbps" },
+        });
       }
       return jsonResponse({ error: "down" }, 503);
     });
@@ -118,6 +167,30 @@ describe("collector and api shaping", () => {
     expect(snap.sources.docker?.status).toBe("ok");
     expect(snap.sources.seerr?.status).not.toBe("ok");
     expect((snap.dashboard as { sources: Record<string, unknown> }).sources.influxdb).toBeTruthy();
+
+    const dash = snap.dashboard as {
+      wan: { ip: string; rxHistory: unknown[] };
+      speedtest: { downloadMbps: number; sparkline: unknown[] };
+      adguard: { blockPercent: number; topBlockedDomain: string };
+      storage: { device: string; raidState: string; temps: Array<{ celsius: number }> };
+      containers: { items: Array<{ cpuPercent: number | null; name: string }> };
+      lanClients: Array<{ hostname: string }>;
+      streams: { active: Array<{ title: string; lat: number }> };
+    };
+    expect(dash.wan.ip).toBe("203.0.113.10");
+    expect(dash.wan.rxHistory.length).toBeGreaterThan(0);
+    expect(dash.speedtest.downloadMbps).toBe(1000);
+    expect(dash.speedtest.sparkline.length).toBeGreaterThan(0);
+    expect(dash.adguard.blockPercent).toBe(20);
+    expect(dash.adguard.topBlockedDomain).toBe("ads.example");
+    expect(dash.storage.device).toBe("md0");
+    expect(dash.storage.raidState).toBe("clean");
+    expect(dash.storage.temps[0]?.celsius).toBe(36);
+    expect(dash.containers.items[0]?.name).toBe("plex");
+    expect(dash.containers.items[0]?.cpuPercent).toBe(20);
+    expect(dash.lanClients[0]?.hostname).toBe("appletv");
+    expect(dash.streams.active[0]?.title).toBe("Arrival");
+    expect(dash.streams.active[0]?.lat).toBe(51.5);
   });
 
   it("returns shaped /api/v1 payloads without failing the whole response", async () => {
@@ -131,5 +204,15 @@ describe("collector and api shaping", () => {
       expect(res.body.sources).toBeTruthy();
       expect(res.body.sources.influxdb.status).toMatch(/unconfigured|unreachable|error|disabled/);
     }
+
+    const dash = await request(app).get("/api/v1/dashboard");
+    expect(dash.body.speedtest).toBeTruthy();
+    expect(Array.isArray(dash.body.speedtest.sparkline)).toBe(true);
+    expect(Array.isArray(dash.body.adguard.topBlocked)).toBe(true);
+    expect(Array.isArray(dash.body.streams.active)).toBe(true);
+    expect(Array.isArray(dash.body.containers.items)).toBe(true);
+    expect(Array.isArray(dash.body.lanClients)).toBe(true);
+    expect(dash.body.storage.device).toBe("md0");
+    expect(dash.body.vpn).toBeTruthy();
   });
 });

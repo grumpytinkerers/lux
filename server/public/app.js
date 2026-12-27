@@ -87,7 +87,7 @@ async function loadDashboard() {
       <div class="muted">${mem ?? "n/a"}% memory</div></article>`;
   }).join("");
   const wanIp = pickIp(data.wan);
-  const vpnIp = pickIp(data.vpn?.live) || pickIp(data.vpn?.publicIp) || data.vpn?.publicIp?.public_ip || "";
+  const vpnIp = data.vpn?.ip || pickIp(data.vpn?.live) || pickIp(data.vpn?.publicIp) || data.vpn?.publicIp?.public_ip || "";
   const running = data.containers?.running ?? 0;
   const total = data.containers?.total ?? 0;
   $("dash-grid").innerHTML = `
