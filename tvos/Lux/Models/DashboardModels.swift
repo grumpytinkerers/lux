@@ -1426,7 +1426,11 @@ struct MediaPipeline: Codable, Hashable {
     var upcoming: [UpcomingItem]
 
     enum CodingKeys: String, CodingKey {
-        case sabnzbd, tdarr, seerr, sonarr, radarr, plex, tracearr, dailyPlays, playsByDate, playbackMix, upcoming
+        case sabnzbd, tdarr, seerr, sonarr, radarr, plex, tracearr, dailyPlays, playbackMix, upcoming
+    }
+
+    enum LegacyCodingKeys: String, CodingKey {
+        case playsByDate
     }
 
     init(
@@ -1463,7 +1467,8 @@ struct MediaPipeline: Codable, Hashable {
         plex = Decode.value(c, .plex, PlexLibraryInfo())
         tracearr = Decode.value(c, .tracearr, TracearrMediaInfo())
         let decodedDaily = Decode.value(c, .dailyPlays, [PlayDay]())
-        let decodedPlays = Decode.value(c, .playsByDate, [PlayDay]())
+        let legacy = try decoder.container(keyedBy: LegacyCodingKeys.self)
+        let decodedPlays = Decode.value(legacy, .playsByDate, [PlayDay]())
         dailyPlays = decodedDaily.isEmpty ? (decodedPlays.isEmpty ? tracearr.dailyPlays : decodedPlays) : decodedDaily
         playbackMix = Decode.value(c, .playbackMix, tracearr.streamMix)
         upcoming = Decode.value(c, .upcoming, sonarr.upcoming + radarr.upcoming)
