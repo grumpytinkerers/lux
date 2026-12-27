@@ -14,6 +14,10 @@ struct SourceStatus: Codable, Hashable {
     var message: String?
     var collectedAt: String?
 
+    enum CodingKeys: String, CodingKey {
+        case id, name, enabled, status, message, collectedAt
+    }
+
     init(id: String = "", name: String = "", enabled: Bool = false, status: String = "unconfigured", message: String? = nil, collectedAt: String? = nil) {
         self.id = id
         self.name = name
@@ -38,6 +42,10 @@ struct HistoryPoint: Codable, Hashable, Identifiable {
     var time: String?
     var value: Double
     var id: String { "\(time ?? "")-\(value)" }
+
+    enum CodingKeys: String, CodingKey {
+        case time, value
+    }
 
     init(time: String? = nil, value: Double = 0) {
         self.time = time
@@ -122,6 +130,11 @@ struct SpeedtestInfo: Codable, Hashable {
     var history: [SpeedSample]
     var sparkline: [HistoryPoint]
 
+    enum CodingKeys: String, CodingKey {
+        case downloadMbps, uploadMbps, pingMs, jitterMs, lossPct, status, testedAt, server, history
+        case sparkline
+    }
+
     init(
         downloadMbps: Double? = nil,
         uploadMbps: Double? = nil,
@@ -171,6 +184,10 @@ struct WanInfo: Codable, Hashable {
     var rxHistory: [HistoryPoint]
     var txHistory: [HistoryPoint]
 
+    enum CodingKeys: String, CodingKey {
+        case ip, publicIp, rxBytes, txBytes, rxBps, txBps, rxHistory, txHistory
+    }
+
     init(ip: String = "", publicIp: String = "", rxBytes: Double? = nil, txBytes: Double? = nil, rxBps: Double? = nil, txBps: Double? = nil, rxHistory: [HistoryPoint] = [], txHistory: [HistoryPoint] = []) {
         self.ip = ip
         self.publicIp = publicIp
@@ -200,6 +217,10 @@ struct VpnInfo: Codable, Hashable {
     var state: String
     var healthy: Bool
 
+    enum CodingKeys: String, CodingKey {
+        case ip, state, healthy
+    }
+
     init(ip: String = "", state: String = "unknown", healthy: Bool = false) {
         self.ip = ip
         self.state = state
@@ -218,6 +239,10 @@ struct NamedCount: Codable, Hashable, Identifiable {
     var name: String
     var count: Int
     var id: String { name }
+
+    enum CodingKeys: String, CodingKey {
+        case name, count
+    }
 
     init(name: String = "", count: Int = 0) {
         self.name = name
@@ -245,6 +270,12 @@ struct AdGuardInfo: Codable, Hashable {
     var topBlockedDomains: [NamedCount]
     var topQueriedDomains: [NamedCount]
     var topBlockedDomain: String
+
+    enum CodingKeys: String, CodingKey {
+        case queries, blocked, allowed, blockPercent, blockRatePct, avgProcessingMs, hourlyQueries
+        case hourlyBlocked, topBlocked, topQueried, topBlockedDomains, topQueriedDomains
+        case topBlockedDomain
+    }
 
     init(
         queries: Int = 0,
@@ -307,6 +338,10 @@ struct HostCore: Codable, Hashable, Identifiable {
     var iowaitPct: Double?
     var totalPct: Double?
 
+    enum CodingKeys: String, CodingKey {
+        case id, sysPct, userPct, iowaitPct, totalPct
+    }
+
     init(id: String, sysPct: Double? = nil, userPct: Double? = nil, iowaitPct: Double? = nil, totalPct: Double? = nil) {
         self.id = id
         self.sysPct = sysPct
@@ -340,6 +375,11 @@ struct HostCpu: Codable, Hashable {
     var load15: Double?
     var tempC: Double?
     var time: String?
+
+    enum CodingKeys: String, CodingKey {
+        case usagePercent, sysPct, userPct, iowaitPct, stealPct, idlePct, cores, coreCount
+        case uptimeSeconds, load1, load5, load15, tempC, time
+    }
 
     init(
         usagePercent: Double? = nil,
@@ -403,6 +443,11 @@ struct HostMem: Codable, Hashable {
     var totalBytes: Double?
     var usedPct: Double?
     var time: String?
+
+    enum CodingKeys: String, CodingKey {
+        case usedPercent, used, total, available, freeBytes, usedBytes, cachedBytes, totalBytes
+        case usedPct, time
+    }
 
     init(
         usedPercent: Double? = nil,
@@ -510,6 +555,10 @@ struct HostDiskIo: Codable, Hashable {
     var readTotalBytes: Double?
     var writeTotalBytes: Double?
 
+    enum CodingKeys: String, CodingKey {
+        case readBps, writeBps, readTotalBytes, writeTotalBytes
+    }
+
     init(readBps: Double? = nil, writeBps: Double? = nil, readTotalBytes: Double? = nil, writeTotalBytes: Double? = nil) {
         self.readBps = readBps
         self.writeBps = writeBps
@@ -543,6 +592,11 @@ struct HostInfo: Codable, Hashable, Identifiable {
     var tempC: Double?
     var coreCount: Double?
     var id: String { host }
+
+    enum CodingKeys: String, CodingKey {
+        case host, online, cpu, mem, system, network, diskIo, cpuPercent, memPercent, uptimeSeconds
+        case load1, load5, load15, tempC, coreCount
+    }
 
     init(
         host: String,
@@ -609,6 +663,10 @@ struct XyAlert: Codable, Hashable, Identifiable {
     var host: String
     var active: Bool
 
+    enum CodingKeys: String, CodingKey {
+        case id, title, message, severity, host, active
+    }
+
     init(id: String, title: String, message: String = "", severity: String = "warning", host: String = "", active: Bool = true) {
         self.id = id
         self.title = title
@@ -634,6 +692,10 @@ struct XyServer: Codable, Hashable, Identifiable {
     var hostname: String
     var ip: String
 
+    enum CodingKeys: String, CodingKey {
+        case id, hostname, ip
+    }
+
     init(id: String, hostname: String, ip: String = "") {
         self.id = id
         self.hostname = hostname
@@ -652,6 +714,10 @@ struct XyOpsInfo: Codable, Hashable {
     var alerts: [XyAlert]
     var activeCount: Int
     var servers: [XyServer]
+
+    enum CodingKeys: String, CodingKey {
+        case alerts, activeCount, servers
+    }
 
     init(alerts: [XyAlert] = [], activeCount: Int = 0, servers: [XyServer] = []) {
         self.alerts = alerts
@@ -685,6 +751,11 @@ struct StreamItem: Codable, Hashable, Identifiable {
 
     var hasCoordinate: Bool { lat != nil && (lon != nil || lng != nil) }
     var longitude: Double? { lng ?? lon }
+
+    enum CodingKeys: String, CodingKey {
+        case id, user, title, client, playback, bitrateMbps, progressPercent, lat, lon, lng, status
+        case city, country, recent
+    }
 
     init(
         id: String,
@@ -743,6 +814,10 @@ struct PlexUserStat: Codable, Hashable, Identifiable {
     var duration: Double
     var id: String { name }
 
+    enum CodingKeys: String, CodingKey {
+        case name, plays, duration
+    }
+
     init(name: String, plays: Int = 0, duration: Double = 0) {
         self.name = name
         self.plays = plays
@@ -763,6 +838,10 @@ struct StreamsInfo: Codable, Hashable {
     var active: [StreamItem]
     var recent: [StreamItem]
     var users: [PlexUserStat]
+
+    enum CodingKeys: String, CodingKey {
+        case activeCount, totalMbps, active, recent, users
+    }
 
     init(activeCount: Int = 0, totalMbps: Double = 0, active: [StreamItem] = [], recent: [StreamItem] = [], users: [PlexUserStat] = []) {
         self.activeCount = activeCount
@@ -787,6 +866,10 @@ struct QueueItem: Codable, Hashable, Identifiable {
     var status: String
     var id: String { "\(title)-\(status)" }
 
+    enum CodingKeys: String, CodingKey {
+        case title, status
+    }
+
     init(title: String, status: String = "") {
         self.title = title
         self.status = status
@@ -806,6 +889,10 @@ struct SabDownload: Codable, Hashable, Identifiable {
     var timeleft: String
     var percentage: Double?
     var id: String { "\(title)-\(status)" }
+
+    enum CodingKeys: String, CodingKey {
+        case title, status, size, timeleft, percentage
+    }
 
     init(title: String, status: String = "", size: String = "", timeleft: String = "", percentage: Double? = nil) {
         self.title = title
@@ -833,6 +920,10 @@ struct SabnzbdInfo: Codable, Hashable {
     var paused: Bool
     var downloads: [SabDownload]
 
+    enum CodingKeys: String, CodingKey {
+        case status, speed, queueCount, remaining, paused, downloads
+    }
+
     init(status: String = "unconfigured", speed: String = "", queueCount: Int = 0, remaining: String = "", paused: Bool = false, downloads: [SabDownload] = []) {
         self.status = status
         self.speed = speed
@@ -859,6 +950,10 @@ struct TdarrInfo: Codable, Hashable {
     var transcoding: Int
     var workers: Int
     var fps: Double?
+
+    enum CodingKeys: String, CodingKey {
+        case status, queue, transcoding, workers, fps
+    }
 
     init(status: String = "unconfigured", queue: Int = 0, transcoding: Int = 0, workers: Int = 0, fps: Double? = nil) {
         self.status = status
@@ -934,6 +1029,10 @@ struct SeerrInfo: Codable, Hashable {
     var requests: [SeerrRequest]
     var pendingRequests: [SeerrRequest]
 
+    enum CodingKeys: String, CodingKey {
+        case pending, approved, processing, available, total, requests, pendingRequests
+    }
+
     init(pending: Int = 0, approved: Int = 0, processing: Int = 0, available: Int = 0, total: Int = 0, requests: [SeerrRequest] = [], pendingRequests: [SeerrRequest] = []) {
         self.pending = pending
         self.approved = approved
@@ -960,6 +1059,10 @@ struct ArrInfo: Codable, Hashable {
     var queueCount: Int
     var items: [QueueItem]
 
+    enum CodingKeys: String, CodingKey {
+        case queueCount, items
+    }
+
     init(queueCount: Int = 0, items: [QueueItem] = []) {
         self.queueCount = queueCount
         self.items = items
@@ -978,6 +1081,10 @@ struct MediaPipeline: Codable, Hashable {
     var seerr: SeerrInfo
     var sonarr: ArrInfo
     var radarr: ArrInfo
+
+    enum CodingKeys: String, CodingKey {
+        case sabnzbd, tdarr, seerr, sonarr, radarr
+    }
 
     init(sabnzbd: SabnzbdInfo = SabnzbdInfo(), tdarr: TdarrInfo = TdarrInfo(), seerr: SeerrInfo = SeerrInfo(), sonarr: ArrInfo = ArrInfo(), radarr: ArrInfo = ArrInfo()) {
         self.sabnzbd = sabnzbd
@@ -1003,6 +1110,10 @@ struct DiskTemp: Codable, Hashable, Identifiable {
     var celsius: Double?
     var id: String { "\(host)-\(device)" }
 
+    enum CodingKeys: String, CodingKey {
+        case device, host, celsius
+    }
+
     init(device: String, host: String = "", celsius: Double? = nil) {
         self.device = device
         self.host = host
@@ -1021,6 +1132,10 @@ struct StorageAlert: Codable, Hashable, Identifiable {
     var level: String
     var message: String
     var id: String { "\(level)-\(message)" }
+
+    enum CodingKeys: String, CodingKey {
+        case level, message
+    }
 
     init(level: String, message: String) {
         self.level = level
@@ -1041,6 +1156,10 @@ struct SmartDisk: Codable, Hashable, Identifiable {
     var errors: Int
     var health: String
     var id: String { "\(host)-\(device)" }
+
+    enum CodingKeys: String, CodingKey {
+        case host, device, tempC, errors, health
+    }
 
     init(host: String, device: String, tempC: Double? = nil, errors: Int = 0, health: String = "ok") {
         self.host = host
@@ -1068,6 +1187,10 @@ struct StorageDisk: Codable, Hashable, Identifiable {
     var used: Double?
     var total: Double?
     var id: String { "\(host)-\(path)-\(device)" }
+
+    enum CodingKeys: String, CodingKey {
+        case host, path, device, usedPercent, used, total
+    }
 
     init(host: String, path: String, device: String = "", usedPercent: Double? = nil, used: Double? = nil, total: Double? = nil) {
         self.host = host
@@ -1105,6 +1228,11 @@ struct StorageInfo: Codable, Hashable {
     var alerts: [StorageAlert]
     var disks: [StorageDisk]
     var smart: [SmartDisk]
+
+    enum CodingKeys: String, CodingKey {
+        case device, usedBytes, totalBytes, usedTb, totalTb, usedPercent, raidState, raidLevel
+        case activeDisks, failedDisks, smartErrorCount, temps, alerts, disks, smart
+    }
 
     init(
         device: String = "md0",
@@ -1298,6 +1426,10 @@ struct ContainersInfo: Codable, Hashable {
     var healthy: Int
     var items: [ContainerItem]
 
+    enum CodingKeys: String, CodingKey {
+        case total, running, healthy, items
+    }
+
     init(total: Int = 0, running: Int = 0, healthy: Int = 0, items: [ContainerItem] = []) {
         self.total = total
         self.running = running
@@ -1327,6 +1459,10 @@ struct LanClient: Codable, Hashable, Identifiable {
     var txBps: Double?
     var bytes: Double
     var id: String { mac.isEmpty ? "\(hostname)-\(ip)" : mac }
+
+    enum CodingKeys: String, CodingKey {
+        case hostname, device, ip, mac, group, band, rxBytes, txBytes, rxBps, txBps, bytes
+    }
 
     init(
         hostname: String,
@@ -1375,6 +1511,10 @@ struct AlertSummary: Codable, Hashable {
     var count: Int
     var message: String
 
+    enum CodingKeys: String, CodingKey {
+        case level, count, message
+    }
+
     init(level: String = "ok", count: Int = 0, message: String = "All clear") {
         self.level = level
         self.count = count
@@ -1392,6 +1532,10 @@ struct AlertSummary: Codable, Hashable {
 struct UptimeInfo: Codable, Hashable {
     var host: String
     var seconds: Double?
+
+    enum CodingKeys: String, CodingKey {
+        case host, seconds
+    }
 
     init(host: String = "valhal", seconds: Double? = nil) {
         self.host = host
@@ -1424,6 +1568,11 @@ struct DashboardPayload: Codable, Hashable {
     var uptime: UptimeInfo
     var glance: String
     var sleipnir: String
+
+    enum CodingKeys: String, CodingKey {
+        case generatedAt, cacheTtlSeconds, sources, hosts, wan, vpn, speedtest, adguard, streams
+        case media, storage, containers, lanClients, xyops, alerts, uptime, glance, sleipnir
+    }
 
     init(
         generatedAt: String = "",
