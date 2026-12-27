@@ -254,9 +254,13 @@ struct MiniSparkline: View {
     var body: some View {
         Chart {
             ForEach(Array(values.enumerated()), id: \.offset) { index, value in
-                LineMark(x: .value("i", index), y: .value("v", value))
-                    .interpolationMethod(.catmullRom)
-                    .foregroundStyle(tint)
+                LineMark(
+                    x: .value("i", index),
+                    y: .value("v", value),
+                    series: .value("Series", "spark")
+                )
+                .interpolationMethod(.catmullRom)
+                .foregroundStyle(tint)
             }
         }
         .chartXAxis(.hidden)
@@ -301,7 +305,8 @@ struct AreaTrendChart: View {
                 ForEach(points) { point in
                     AreaMark(
                         x: .value("Time", point.label),
-                        y: .value("Value", point.value)
+                        y: .value("Value", point.value),
+                        series: .value("Series", seriesName(point, fallback: "primary"))
                     )
                     .foregroundStyle(
                         LinearGradient(
@@ -312,7 +317,8 @@ struct AreaTrendChart: View {
                     )
                     LineMark(
                         x: .value("Time", point.label),
-                        y: .value("Value", point.value)
+                        y: .value("Value", point.value),
+                        series: .value("Series", seriesName(point, fallback: "primary"))
                     )
                     .interpolationMethod(.catmullRom)
                     .foregroundStyle(tint)
@@ -321,7 +327,8 @@ struct AreaTrendChart: View {
                 ForEach(secondary) { point in
                     LineMark(
                         x: .value("Time", point.label),
-                        y: .value("Value", point.value)
+                        y: .value("Value", point.value),
+                        series: .value("Series", seriesName(point, fallback: "secondary"))
                     )
                     .interpolationMethod(.catmullRom)
                     .foregroundStyle(secondaryTint)
@@ -345,10 +352,14 @@ struct AreaTrendChart: View {
     }
 
     private var yMarks: [Double] {
-        let values = points.map(\.value)
+        let values = (points + secondary).map(\.value)
         guard let minValue = values.min(), let maxValue = values.max() else { return [0, 1] }
         if minValue == maxValue { return [minValue, maxValue + 1] }
         return [minValue, maxValue]
+    }
+
+    private func seriesName(_ point: ChartPoint, fallback: String) -> String {
+        point.series.isEmpty ? fallback : point.series
     }
 }
 
@@ -519,6 +530,40 @@ enum ChartSeries {
         let base = value ?? 0
         return (0..<count).map { index in
             ChartPoint(id: "\(prefix)-\(index)", label: "\(index)", value: base, series: prefix)
+        }
+    }
+
+    static func positiveMetric(_ value: Double?) -> Double? {
+        guard let value, value > 0 else { return nil }
+        return value
+    }
+
+    static func failedSample(_ sample: SpeedSample) -> Bool {
+        let status = sample.status.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        return status == "failed" || status == "fail" || status == "error"
+    }
+
+    static func speedSamples(_ history: [SpeedSample], series: String, value: (SpeedSample) -> Double?) -> [ChartPoint] {
+        history.enumerated().compactMap { index, sample in
+            guard !failedSample(sample), let plotted = positiveMetric(value(sample)) else { return nil }
+            return ChartPoint(
+                id: "\(series)-\(index)",
+                label: sample.time ?? "\(index)",
+                value: plotted,
+                series: series
+            )
+        }
+    }
+
+    static func bitrateSamples(_ streams: [StreamItem], prefix: String) -> [ChartPoint] {
+        streams.enumerated().compactMap { index, stream in
+            guard let plotted = positiveMetric(stream.bitrateMbps) else { return nil }
+            return ChartPoint(
+                id: "\(prefix)-\(index)",
+                label: stream.title,
+                value: plotted,
+                series: prefix
+            )
         }
     }
 }

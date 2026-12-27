@@ -30,8 +30,8 @@ struct NetworkSectionView: View {
                                 metric: "\(LuxFormat.mbps(store.payload.speedtest.downloadMbps))  \(LuxFormat.mbps(store.payload.speedtest.uploadMbps))",
                                 points: speedPoints,
                                 secondary: uploadPoints,
-                                tint: LuxTheme.accent,
-                                secondaryTint: LuxTheme.mint
+                                tint: LuxTheme.download,
+                                secondaryTint: LuxTheme.upload
                             )
                         }
                         .frame(width: (geo.size.width - gap) / 2, height: midH)
@@ -44,7 +44,7 @@ struct NetworkSectionView: View {
                                 points: pingPoints,
                                 secondary: jitterPoints,
                                 tint: LuxTheme.magenta,
-                                secondaryTint: LuxTheme.warn
+                                secondaryTint: LuxTheme.violet
                             )
                         }
                         .frame(width: (geo.size.width - gap) / 2, height: midH)
@@ -108,27 +108,20 @@ struct NetworkSectionView: View {
     }
 
     private var speedPoints: [ChartPoint] {
-        store.payload.speedtest.history.enumerated().map { index, sample in
-            ChartPoint(id: "dl-\(index)", label: sample.time ?? "\(index)", value: sample.downloadMbps ?? 0, series: "download")
-        }
+        ChartSeries.speedSamples(store.payload.speedtest.history, series: "download") { $0.downloadMbps }
     }
 
     private var uploadPoints: [ChartPoint] {
-        store.payload.speedtest.history.enumerated().map { index, sample in
-            ChartPoint(id: "ul-\(index)", label: sample.time ?? "\(index)", value: sample.uploadMbps ?? 0, series: "upload")
-        }
+        ChartSeries.speedSamples(store.payload.speedtest.history, series: "upload") { $0.uploadMbps }
     }
 
     private var pingPoints: [ChartPoint] {
-        store.payload.speedtest.history.enumerated().map { index, sample in
-            ChartPoint(id: "ping-\(index)", label: sample.time ?? "\(index)", value: sample.pingMs ?? 0, series: "ping")
-        }
+        ChartSeries.speedSamples(store.payload.speedtest.history, series: "ping") { $0.pingMs }
     }
 
     private var jitterPoints: [ChartPoint] {
-        store.payload.speedtest.history.enumerated().map { index, sample in
-            ChartPoint(id: "jitter-\(index)", label: sample.time ?? "\(index)", value: sample.jitterMs ?? 0, series: "jitter")
-        }
+        let points = ChartSeries.speedSamples(store.payload.speedtest.history, series: "jitter") { $0.jitterMs }
+        return points.contains(where: { $0.value > 0 }) ? points : []
     }
 
     private var domainRows: [NamedBar] {

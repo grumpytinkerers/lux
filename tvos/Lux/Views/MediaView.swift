@@ -105,13 +105,9 @@ struct MediaSectionView: View {
     }
 
     private var bitratePoints: [ChartPoint] {
-        let active = store.payload.streams.active.enumerated().map { index, stream in
-            ChartPoint(id: "br-\(index)", label: stream.title, value: stream.bitrateMbps ?? 0, series: "bitrate")
-        }
+        let active = ChartSeries.bitrateSamples(store.payload.streams.active, prefix: "bitrate")
         if !active.isEmpty { return active }
-        return store.payload.streams.recent.prefix(8).enumerated().map { index, stream in
-            ChartPoint(id: "rr-\(index)", label: stream.title, value: stream.bitrateMbps ?? 0, series: "bitrate")
-        }
+        return ChartSeries.bitrateSamples(Array(store.payload.streams.recent.prefix(8)), prefix: "bitrate")
     }
 
     private var pipelineRows: [NamedBar] {
