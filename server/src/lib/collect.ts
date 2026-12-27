@@ -13,6 +13,7 @@ import {
   shapeVpn,
   shapeWan,
   shapeXyops,
+  ensureValhalHost,
   valhalUptime,
 } from "./dashboard.js";
 import { httpRequest, joinUrl } from "./http.js";
@@ -21,6 +22,8 @@ import {
   HOST_MEASUREMENTS,
   MEASUREMENT_LIMITS,
   NETWORK_MEASUREMENTS,
+  canonicalizeMeasurementRows,
+  measurementWindow,
   queryInflux,
 } from "./influx.js";
 import { sourceHeaders } from "./probe.js";
@@ -112,7 +115,9 @@ async function collectInflux(): Promise<{ status: SourceStatus; measurements: Re
   await Promise.all(
     names.map(async (name) => {
       try {
-        measurements[name] = await queryInflux(name, "", MEASUREMENT_LIMITS[name] ?? 200);
+        const window = measurementWindow(name, loadSettings().influxWindow);
+        const rows = await queryInflux(name, "", MEASUREMENT_LIMITS[name] ?? 200, window);
+        measurements[name] = canonicalizeMeasurementRows(name, rows);
         anyOk = true;
       } catch (err) {
         measurements[name] = [];
@@ -120,6 +125,15 @@ async function collectInflux(): Promise<{ status: SourceStatus; measurements: Re
       }
     }),
   );
+  if (!(measurements.smart ?? []).length) {
+    try {
+      const rows = await queryInflux("smart_device", "", MEASUREMENT_LIMITS.smart_device ?? 200, "1 hour");
+      measurements.smart = canonicalizeMeasurementRows("smart", rows);
+      if (rows.length) anyOk = true;
+    } catch {
+      measurements.smart = measurements.smart ?? [];
+    }
+  }
   if (!anyOk) {
     return {
       status: { ...base, status: lastError.includes("unconfigured") ? "unconfigured" : "unreachable", message: lastError },
@@ -283,7 +297,7 @@ async function collectLiveSources(): Promise<{
     ["gluetun", "Gluetun", "/v1/publicip/ip"],
     ["glance", "Glance", "/"],
     ["adguard", "AdGuard Home", "/control/stats"],
-    ["xyops", "xyOps", "/api/app/ping"],
+    ["xyops", "xyOps", "/api/app/get_active_alerts/v1"],
     ["sleipnir", "Sleipnir", sleipnirPath],
     ["homeassistant", "Home Assistant", "/api/"],
   ];
@@ -438,8 +452,8 @@ export async function collectSnapshot(): Promise<Snapshot> {
     tdarrNodes,
   ] = await Promise.all([
     extraJson("sleipnir", sleipnirHistoryPath),
-    extraJson("xyops", "/api/app/search_alerts/v1?query=active:true&limit=50&sort_dir=-1"),
-    extraJson("xyops", "/api/app/get_active_servers/v1"),
+    extraJson("xyops", "/api/app/get_active_alerts/v1"),
+    extraJson("xyops", "/api/app/get_servers/v1"),
     extraJson("tracearr", "/api/v1/public/history?pageSize=20"),
     extraJson("tracearr", "/api/v2/public/streams"),
     extraJson("gluetun", "/v1/vpn/status"),
@@ -454,10 +468,20 @@ export async function collectSnapshot(): Promise<Snapshot> {
   const network = shapeNetwork(influx.measurements, livePack.live);
   const media = shapeMedia(livePack.live);
   const containers = shapeContainers(livePack.live.docker, dockerStats, influx.measurements);
-  const dashboardHosts = shapeHostTelemetry(influx.measurements);
+  const lanClients = shapeLanClients(influx.measurements.lan_clients ?? []);
+  const wan = shapeWan(network.wan, influx.measurements.router_wan ?? [], influx.measurements.net ?? []);
+  const dashboardHosts = ensureValhalHost(shapeHostTelemetry(influx.measurements) as unknown as Array<Record<string, unknown>>, {
+    wan: wan as unknown as Record<string, unknown>,
+    lanClientCount: lanClients.length,
+    uptimeSeconds: valhalUptime(shapeHostTelemetry(influx.measurements)),
+  });
+  hosts.hosts = ensureValhalHost(hosts.hosts, {
+    wan: wan as unknown as Record<string, unknown>,
+    lanClientCount: lanClients.length,
+    uptimeSeconds: num((dashboardHosts.find((host) => host.host === "valhal") ?? {}).uptimeSeconds),
+  }) as typeof hosts.hosts;
   const storage = shapeStorage(hosts.hosts);
   const speedtest = shapeSpeedtest(livePack.live.sleipnir, sleipnirHistory);
-  const wan = shapeWan(network.wan, influx.measurements.router_wan ?? [], influx.measurements.net ?? []);
   const vpn = shapeVpn(network.vpn.publicIp, network.vpn.status, livePack.live.gluetun, gluetunVpn);
   const adguard = shapeAdguard(livePack.live.adguard, (influx.measurements.adguard_raw ?? [])[0] ?? null);
   const xyops = shapeXyops(
@@ -475,7 +499,6 @@ export async function collectSnapshot(): Promise<Snapshot> {
     { users: tautulliUsers, homeStats: tautulliStats },
   );
   const pipeline = shapeMediaPipeline(livePack.live, { seerrRequests, tdarrNodes });
-  const lanClients = shapeLanClients(influx.measurements.lan_clients ?? []);
   const containerSummary = joinContainerTelemetry(shapeContainersDetailed(livePack.live.docker, dockerStats), influx.measurements);
   const alerts = shapeAlerts({
     sources,
@@ -502,7 +525,9 @@ export async function collectSnapshot(): Promise<Snapshot> {
     alerts,
     uptime: {
       host: "valhal",
-      seconds: valhalUptime(dashboardHosts),
+      seconds: num((dashboardHosts.find((host) => host.host === "valhal") ?? {}).uptimeSeconds) ?? valhalUptime(
+        dashboardHosts as Array<{ host: string; uptimeSeconds: number | null }>,
+      ),
     },
     homeassistant: livePack.live.homeassistant ?? null,
     glance: livePack.statuses.glance?.status ?? "unconfigured",

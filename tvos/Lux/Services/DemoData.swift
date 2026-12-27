@@ -226,6 +226,7 @@ enum DemoData {
                 blockPercent: 22.4,
                 blockRatePct: 22.4,
                 avgProcessingMs: 12.4,
+                timeUnits: "hours",
                 hourlyQueries: hourlyQueries,
                 hourlyBlocked: hourlyBlocked,
                 topBlocked: [
@@ -239,6 +240,15 @@ enum DemoData {
                     NamedCount(name: "plex.tv", count: 8801),
                     NamedCount(name: "icloud.com", count: 6402),
                     NamedCount(name: "apple.com", count: 4108),
+                ],
+                topClients: [
+                    NamedCount(name: "appletv-lounge", count: 18220),
+                    NamedCount(name: "odin-desk", count: 9402),
+                    NamedCount(name: "iphone-david", count: 6108),
+                ],
+                topUpstreams: [
+                    NamedCount(name: "1.1.1.1", count: 120440),
+                    NamedCount(name: "8.8.8.8", count: 40112),
                 ],
                 topBlockedDomain: "adservice.google.com"
             ),

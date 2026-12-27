@@ -263,17 +263,20 @@ struct AdGuardInfo: Codable, Hashable {
     var blockPercent: Double
     var blockRatePct: Double
     var avgProcessingMs: Double?
+    var timeUnits: String
     var hourlyQueries: [Double]
     var hourlyBlocked: [Double]
     var topBlocked: [NamedCount]
     var topQueried: [NamedCount]
+    var topClients: [NamedCount]
+    var topUpstreams: [NamedCount]
     var topBlockedDomains: [NamedCount]
     var topQueriedDomains: [NamedCount]
     var topBlockedDomain: String
 
     enum CodingKeys: String, CodingKey {
-        case queries, blocked, allowed, blockPercent, blockRatePct, avgProcessingMs, hourlyQueries
-        case hourlyBlocked, topBlocked, topQueried, topBlockedDomains, topQueriedDomains
+        case queries, blocked, allowed, blockPercent, blockRatePct, avgProcessingMs, timeUnits, hourlyQueries
+        case hourlyBlocked, topBlocked, topQueried, topClients, topUpstreams, topBlockedDomains, topQueriedDomains
         case topBlockedDomain
     }
 
@@ -284,10 +287,13 @@ struct AdGuardInfo: Codable, Hashable {
         blockPercent: Double = 0,
         blockRatePct: Double? = nil,
         avgProcessingMs: Double? = nil,
+        timeUnits: String = "hours",
         hourlyQueries: [Double] = [],
         hourlyBlocked: [Double] = [],
         topBlocked: [NamedCount] = [],
         topQueried: [NamedCount] = [],
+        topClients: [NamedCount] = [],
+        topUpstreams: [NamedCount] = [],
         topBlockedDomains: [NamedCount] = [],
         topQueriedDomains: [NamedCount] = [],
         topBlockedDomain: String = ""
@@ -298,10 +304,13 @@ struct AdGuardInfo: Codable, Hashable {
         self.blockPercent = blockPercent
         self.blockRatePct = blockRatePct ?? blockPercent
         self.avgProcessingMs = avgProcessingMs
+        self.timeUnits = timeUnits
         self.hourlyQueries = hourlyQueries
         self.hourlyBlocked = hourlyBlocked
         self.topBlocked = topBlocked
         self.topQueried = topQueried
+        self.topClients = topClients
+        self.topUpstreams = topUpstreams
         self.topBlockedDomains = topBlockedDomains.isEmpty ? topBlocked : topBlockedDomains
         self.topQueriedDomains = topQueriedDomains.isEmpty ? topQueried : topQueriedDomains
         self.topBlockedDomain = topBlockedDomain
@@ -315,10 +324,13 @@ struct AdGuardInfo: Codable, Hashable {
         blockPercent = Decode.value(c, .blockPercent, Decode.value(c, .blockRatePct, 0))
         blockRatePct = Decode.value(c, .blockRatePct, blockPercent)
         avgProcessingMs = try? c.decodeIfPresent(Double.self, forKey: .avgProcessingMs)
+        timeUnits = Decode.value(c, .timeUnits, "hours")
         hourlyQueries = Self.decodeSeries(c, .hourlyQueries)
         hourlyBlocked = Self.decodeSeries(c, .hourlyBlocked)
         topBlocked = Decode.value(c, .topBlocked, Decode.value(c, .topBlockedDomains, []))
         topQueried = Decode.value(c, .topQueried, Decode.value(c, .topQueriedDomains, []))
+        topClients = Decode.value(c, .topClients, [])
+        topUpstreams = Decode.value(c, .topUpstreams, [])
         topBlockedDomains = Decode.value(c, .topBlockedDomains, topBlocked)
         topQueriedDomains = Decode.value(c, .topQueriedDomains, topQueried)
         topBlockedDomain = Decode.value(c, .topBlockedDomain, topBlocked.first?.name ?? "")
@@ -643,12 +655,13 @@ struct HostInfo: Codable, Hashable, Identifiable {
     var diskUsedBytes: Double?
     var diskTotalBytes: Double?
     var diskPath: String
+    var lanClientCount: Int
     var id: String { host }
 
     enum CodingKeys: String, CodingKey {
         case host, online, cpu, mem, system, network, diskIo, cpuPercent, memPercent, uptimeSeconds
         case load1, load5, load15, tempC, coreCount, cpuHistory, memHistory
-        case rxHistory, txHistory, diskPercent, diskUsedBytes, diskTotalBytes, diskPath
+        case rxHistory, txHistory, diskPercent, diskUsedBytes, diskTotalBytes, diskPath, lanClientCount
     }
 
     init(
@@ -674,7 +687,8 @@ struct HostInfo: Codable, Hashable, Identifiable {
         diskPercent: Double? = nil,
         diskUsedBytes: Double? = nil,
         diskTotalBytes: Double? = nil,
-        diskPath: String = ""
+        diskPath: String = "",
+        lanClientCount: Int = 0
     ) {
         self.host = host
         self.online = online
@@ -699,6 +713,7 @@ struct HostInfo: Codable, Hashable, Identifiable {
         self.diskUsedBytes = diskUsedBytes
         self.diskTotalBytes = diskTotalBytes
         self.diskPath = diskPath
+        self.lanClientCount = lanClientCount
     }
 
     init(from decoder: Decoder) throws {
@@ -726,8 +741,9 @@ struct HostInfo: Codable, Hashable, Identifiable {
         diskUsedBytes = try? c.decodeIfPresent(Double.self, forKey: .diskUsedBytes)
         diskTotalBytes = try? c.decodeIfPresent(Double.self, forKey: .diskTotalBytes)
         diskPath = Decode.value(c, .diskPath, "")
+        lanClientCount = Decode.value(c, .lanClientCount, 0)
         if !online {
-            online = cpu != nil || mem != nil || system != nil
+            online = cpu != nil || mem != nil || system != nil || network != nil || uptimeSeconds != nil
         }
     }
 }

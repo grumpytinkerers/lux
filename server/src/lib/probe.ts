@@ -93,7 +93,7 @@ function probePath(id: string, stored: StoredSource): string {
     case "adguard":
       return "/control/status";
     case "xyops":
-      return "/api/app/ping";
+      return "/api/app/get_active_alerts/v1";
     case "sleipnir":
       return "/api/speedtest/latest";
     case "homeassistant":

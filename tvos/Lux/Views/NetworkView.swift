@@ -75,10 +75,10 @@ struct NetworkSectionView: View {
                             }
                         }
                         .frame(width: (geo.size.width - gap) / 2, height: botH)
-                        SectionCard(title: "DNS volume") {
+                        SectionCard(title: dnsVolumeTitle) {
                             VerticalUsageChart(
                                 title: "",
-                                rangeLabel: "24h",
+                                rangeLabel: store.payload.adguard.timeUnits == "days" ? "30d" : "24h",
                                 points: hourlyPoints,
                                 secondary: blockedPoints,
                                 tint: LuxTheme.mint,
@@ -120,29 +120,64 @@ struct NetworkSectionView: View {
         }
     }
 
+    private var dnsVolumeTitle: String {
+        store.payload.adguard.timeUnits == "days" ? "DNS Volume (30d)" : "DNS Volume (24h)"
+    }
+
     private var devicesCard: some View {
-        let clients = Array(store.payload.lanClients.prefix(7))
+        let lan = store.payload.lanClients
+        let fallback = lan.isEmpty
+        let clients = Array(lan.prefix(7))
+        let topClients = Array(store.payload.adguard.topClients.prefix(7))
         let peak = max(clients.map { ($0.rxBps ?? 0) + ($0.txBps ?? 0) }.max() ?? 1, 1)
-        return SectionCard(title: "Connected Devices  \(store.payload.lanClients.count)") {
+        let clientPeak = max(topClients.map(\.count).max() ?? 1, 1)
+        return SectionCard(title: fallback ? "DNS Clients  \(topClients.count)" : "Connected Devices  \(lan.count)") {
             VStack(alignment: .leading, spacing: 7) {
-                ForEach(clients) { client in
-                    VStack(alignment: .leading, spacing: 3) {
-                        HStack {
-                            Text(client.hostname)
-                                .font(.system(size: 14, weight: .semibold))
-                                .foregroundStyle(LuxTheme.text)
-                                .lineLimit(1)
-                            Spacer()
-                            Text(client.band.isEmpty ? client.group : client.band)
-                                .font(.system(size: 11, weight: .semibold))
-                                .foregroundStyle(LuxTheme.muted)
-                            Text(LuxFormat.bps(client.rxBps))
-                                .foregroundStyle(LuxTheme.download)
-                            Text(LuxFormat.bps(client.txBps))
-                                .foregroundStyle(LuxTheme.upload)
+                if fallback {
+                    Text("Top clients")
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(LuxTheme.muted)
+                    if topClients.isEmpty {
+                        Text("No LAN clients")
+                            .font(.system(size: 14, weight: .semibold))
+                            .foregroundStyle(LuxTheme.muted)
+                    } else {
+                        ForEach(topClients) { client in
+                            VStack(alignment: .leading, spacing: 3) {
+                                HStack {
+                                    Text(client.name)
+                                        .font(.system(size: 14, weight: .semibold))
+                                        .foregroundStyle(LuxTheme.text)
+                                        .lineLimit(1)
+                                    Spacer()
+                                    Text("\(client.count)")
+                                        .font(.system(size: 12, weight: .semibold, design: .monospaced))
+                                        .foregroundStyle(LuxTheme.accent)
+                                }
+                                UsageBar(percent: (Double(client.count) / Double(clientPeak)) * 100, tint: LuxTheme.accent)
+                            }
                         }
-                        .font(.system(size: 12, weight: .semibold, design: .monospaced))
-                        UsageBar(percent: (((client.rxBps ?? 0) + (client.txBps ?? 0)) / peak) * 100, tint: LuxTheme.accent)
+                    }
+                } else {
+                    ForEach(clients) { client in
+                        VStack(alignment: .leading, spacing: 3) {
+                            HStack {
+                                Text(client.hostname)
+                                    .font(.system(size: 14, weight: .semibold))
+                                    .foregroundStyle(LuxTheme.text)
+                                    .lineLimit(1)
+                                Spacer()
+                                Text(client.band.isEmpty ? client.group : client.band)
+                                    .font(.system(size: 11, weight: .semibold))
+                                    .foregroundStyle(LuxTheme.muted)
+                                Text(LuxFormat.bps(client.rxBps))
+                                    .foregroundStyle(LuxTheme.download)
+                                Text(LuxFormat.bps(client.txBps))
+                                    .foregroundStyle(LuxTheme.upload)
+                            }
+                            .font(.system(size: 12, weight: .semibold, design: .monospaced))
+                            UsageBar(percent: (((client.rxBps ?? 0) + (client.txBps ?? 0)) / peak) * 100, tint: LuxTheme.accent)
+                        }
                     }
                 }
             }

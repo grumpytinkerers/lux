@@ -24,10 +24,21 @@ export function str(value: unknown, fallback = ""): string {
   return text || fallback;
 }
 
+function lowerRow(row: Row | null): Row | null {
+  if (!row) return null;
+  const out: Row = { ...row };
+  for (const [key, value] of Object.entries(row)) {
+    out[key.toLowerCase()] = value;
+  }
+  return out;
+}
+
 function pick(row: Row | null, keys: string[]): unknown {
   if (!row) return undefined;
   for (const key of keys) {
     if (row[key] !== undefined && row[key] !== null && row[key] !== "") return row[key];
+    const lowered = row[key.toLowerCase()];
+    if (lowered !== undefined && lowered !== null && lowered !== "") return lowered;
   }
   return undefined;
 }
@@ -274,6 +285,8 @@ export function shapeAdguard(live: unknown, raw: unknown) {
   const blockPercent = queries > 0 ? Math.round((blocked / queries) * 1000) / 10 : 0;
   const topBlocked = topNamedCounts(stats.top_blocked_domains ?? stats.topBlocked);
   const topQueried = topNamedCounts(stats.top_queried_domains ?? stats.topQueried);
+  const topClients = topNamedCounts(stats.top_clients ?? stats.topClients, 10);
+  const topUpstreams = topNamedCounts(stats.top_upstreams ?? stats.topUpstreams, 10);
   const hourlyQueries = seriesNumbers(stats.dns_queries ?? stats.hourlyQueries);
   const hourlyBlocked = seriesNumbers(stats.blocked_filtering ?? stats.hourlyBlocked);
   const hourly = hourlyQueries.map((count, index) => ({
@@ -281,6 +294,9 @@ export function shapeAdguard(live: unknown, raw: unknown) {
     queries: count,
     blocked: hourlyBlocked[index] ?? 0,
   }));
+  const rawUnits = str(stats.time_units ?? stats.timeUnits).toLowerCase();
+  const timeUnits: "days" | "hours" =
+    rawUnits === "days" || rawUnits === "day" || hourlyQueries.length > 24 ? "days" : "hours";
   return {
     queries,
     blocked,
@@ -288,11 +304,14 @@ export function shapeAdguard(live: unknown, raw: unknown) {
     blockPercent,
     blockRatePct: blockPercent,
     avgProcessingMs: round1((num(stats.avg_processing_time) ?? 0) * 1000),
+    timeUnits,
     hourlyQueries,
     hourlyBlocked,
     hourly,
     topBlocked,
     topQueried,
+    topClients,
+    topUpstreams,
     topBlockedDomains: topBlocked,
     topQueriedDomains: topQueried,
     topBlockedDomain: topBlocked[0]?.name ?? "",
@@ -650,8 +669,8 @@ export function shapeHostsForDashboard(hosts: Array<Record<string, unknown>>) {
 }
 
 export function shapeXyops(livePing: unknown, alertsRaw: unknown, serversRaw: unknown, influxRaw: unknown) {
-  const alertsWrap = asRecord(alertsRaw);
-  const rows = asArray(alertsWrap?.rows ?? unwrapData(alertsRaw) ?? alertsRaw);
+  const alertsWrap = asRecord(alertsRaw) ?? asRecord(livePing);
+  const rows = asArray(alertsWrap?.rows ?? alertsWrap?.alerts ?? unwrapData(alertsRaw) ?? unwrapData(livePing) ?? alertsRaw ?? livePing);
   let parsedRaw: unknown = influxRaw;
   const rawRow = asRecord(influxRaw);
   if (rawRow && typeof rawRow.payload === "string") {
@@ -661,7 +680,7 @@ export function shapeXyops(livePing: unknown, alertsRaw: unknown, serversRaw: un
       parsedRaw = rawRow;
     }
   }
-  const fallback = asArray(asRecord(parsedRaw)?.alerts ?? asRecord(parsedRaw)?.rows);
+  const fallback = asArray(asRecord(parsedRaw)?.alerts ?? asRecord(parsedRaw)?.rows ?? parsedRaw);
   const sourceRows = rows.length ? rows : fallback;
   const alerts = sourceRows.map((item, index) => {
     const row = asRecord(item) ?? {};
@@ -674,7 +693,7 @@ export function shapeXyops(livePing: unknown, alertsRaw: unknown, serversRaw: un
       active: row.active === undefined ? true : Boolean(row.active),
     };
   });
-  const servers = asArray(asRecord(serversRaw)?.rows ?? unwrapData(serversRaw)).map((item) => {
+  const servers = asArray(asRecord(serversRaw)?.rows ?? asRecord(serversRaw)?.servers ?? unwrapData(serversRaw) ?? serversRaw).map((item) => {
     const row = asRecord(item) ?? {};
     return {
       id: str(row.id),
@@ -963,13 +982,20 @@ export function shapeMediaPipeline(live: Record<string, unknown>, extras: { seer
 }
 
 function smartTemp(row: Row): number | null {
-  return num(pick(row, ["temp_c", "temperature_celsius", "temperature", "temp", "airflow_temperature_cel"]));
+  return num(pick(lowerRow(row), ["temp_c", "temperature_celsius", "temperature", "temp", "airflow_temperature_cel"]));
+}
+
+function smartHealth(row: Row): string {
+  const value = pick(lowerRow(row), ["health_ok", "health", "passed", "smart_ok", "exit_status", "status"]);
+  if (value === true || value === 1 || value === "1") return "ok";
+  if (value === false || value === 0 || value === "0") return "failed";
+  return str(value, "unknown");
 }
 
 function smartErrors(row: Row): number {
-  const health = str(pick(row, ["health_ok", "health", "exit_status", "status"])).toLowerCase();
+  const health = smartHealth(row).toLowerCase();
   let count = 0;
-  if (health && !["ok", "passed", "true", "0", "healthy"].includes(health)) count += 1;
+  if (health && !["ok", "passed", "true", "0", "healthy", "unknown"].includes(health)) count += 1;
   count += num(row.media_errors) ?? 0;
   count += num(row.reallocated_sectors) ?? 0;
   count += num(row.pending_sectors) ?? 0;
@@ -987,7 +1013,7 @@ export function shapeStorage(hosts: Array<Record<string, unknown>>) {
     for (const row of asArray(host.disks)) disks.push({ host: host.host, ...(asRecord(row) ?? {}) });
   }
   const md0 =
-    raidRows.find((row) => /md0/i.test(str(row.device ?? row.name))) ??
+    raidRows.find((row) => /md0/i.test(str(pick(lowerRow(row), ["device", "disk", "name"])))) ??
     raidRows[0] ??
     null;
   const mdDisk =
@@ -1001,13 +1027,16 @@ export function shapeStorage(hosts: Array<Record<string, unknown>>) {
   const usedPercent = round1(num(mdDisk?.usedPercent) ?? (used !== null && total ? (used / total) * 100 : null));
   const temps = smartRows
     .map((row) => ({
-      device: str(row.device ?? row.serial, "disk"),
+      device: str(pick(lowerRow(row), ["device", "disk", "name", "serial"]), "disk"),
       host: str(row.host),
       celsius: roundInt(smartTemp(row)),
     }))
     .filter((row) => row.celsius !== null);
   const smartErrorCount = smartRows.reduce((sum, row) => sum + smartErrors(row), 0);
-  const raidState = str(md0?.activity_state ?? md0?.status ?? md0?.array_state ?? md0?.state, md0 ? "unknown" : "unconfigured");
+  const raidState = str(
+    pick(lowerRow(md0), ["activity_state", "state", "raid_state", "array_state", "status"]),
+    md0 ? "unknown" : "unconfigured",
+  );
   const alerts: Array<{ level: string; message: string }> = [];
   if (md0 && !/clean|active|idle|ok/i.test(raidState)) {
     alerts.push({ level: "warning", message: `RAID state ${raidState}` });
@@ -1015,33 +1044,33 @@ export function shapeStorage(hosts: Array<Record<string, unknown>>) {
   if (smartErrorCount > 0) alerts.push({ level: "critical", message: `${smartErrorCount} SMART errors` });
   if ((usedPercent ?? 0) >= 90) alerts.push({ level: "warning", message: "Storage above 90 percent" });
   return {
-    device: str(md0?.device ?? mdDisk?.device ?? mdDisk?.path, "md0"),
+    device: str(pick(lowerRow(md0), ["device", "disk", "name"]) ?? mdDisk?.device ?? mdDisk?.path, "md0"),
     usedBytes: used,
     totalBytes: total,
     usedTb: used !== null ? round1(used / 1e12) : null,
     totalTb: total !== null ? round1(total / 1e12) : null,
     usedPercent,
     raidState,
-    raidLevel: str(md0?.level ?? md0?.raid_level, "raid5"),
-    activeDisks: num(md0?.active ?? md0?.raid_disks ?? md0?.working_disks),
-    failedDisks: num(md0?.failed ?? md0?.failed_disks) ?? 0,
+    raidLevel: str(pick(lowerRow(md0), ["level", "raid_level"]), "raid5"),
+    activeDisks: num(pick(lowerRow(md0), ["active", "active_disks", "working", "working_disks", "raid_disks"])),
+    failedDisks: num(pick(lowerRow(md0), ["failed", "failed_disks"])) ?? 0,
     smartErrorCount,
     temps,
     alerts,
     disks: disks.map((row) => ({
       host: str(row.host),
       path: str(row.path),
-      device: str(row.device),
+      device: str(pick(lowerRow(row), ["device", "disk", "name"])),
       usedPercent: round1(num(row.usedPercent)),
       used: num(row.used),
       total: num(row.total),
     })),
     smart: smartRows.map((row) => ({
       host: str(row.host),
-      device: str(row.device ?? row.serial),
+      device: str(pick(lowerRow(row), ["device", "disk", "name", "serial"])),
       tempC: roundInt(smartTemp(row)),
       errors: smartErrors(row),
-      health: str(pick(row, ["health_ok", "health", "status"]), "unknown"),
+      health: smartHealth(row),
     })),
   };
 }
@@ -1279,8 +1308,9 @@ export function joinContainerTelemetry(
 
 export function shapeLanClients(rows: Row[]) {
   const grouped = new Map<string, Row[]>();
-  for (const row of rows) {
-    const key = str(row.mac ?? row.ip ?? row.hostname ?? row.device ?? JSON.stringify(row));
+  for (const raw of rows) {
+    const row = lowerRow(raw) ?? raw;
+    const key = str(pick(row, ["mac", "mac_address", "ip", "address", "hostname", "name", "device"]) ?? JSON.stringify(row));
     const list = grouped.get(key) ?? [];
     list.push(row);
     grouped.set(key, list);
@@ -1296,14 +1326,14 @@ export function shapeLanClients(rows: Row[]) {
     const txBps =
       num(pick(latest, ["tx_bps", "txBps", "tx_rate"])) ??
       (pair ? deltaPerSecond(pair[0], pair[1], ["bytes_sent", "tx_bytes", "txBytes", "bytesSent"]) : null);
-    const hostname = str(latest.hostname ?? latest.device ?? latest.name ?? latest.host, "client");
+    const hostname = str(pick(latest, ["hostname", "name", "device", "host"]), "client");
     return {
       hostname,
-      device: str(latest.device ?? hostname, hostname),
-      ip: str(latest.ip ?? latest.address),
-      mac: str(latest.mac),
-      group: str(latest.group ?? latest.network ?? latest.vlan),
-      band: str(latest.band ?? latest.radio ?? latest.ssid),
+      device: str(pick(latest, ["device", "hostname", "name"]), hostname),
+      ip: str(pick(latest, ["ip", "address"])),
+      mac: str(pick(latest, ["mac", "mac_address"])),
+      group: str(pick(latest, ["group", "network", "vlan"])),
+      band: str(pick(latest, ["band", "radio", "ssid"])),
       rxBytes: rx,
       txBytes: tx,
       rxBps: round1(rxBps),
@@ -1337,4 +1367,93 @@ export function shapeAlerts(input: {
 
 export function valhalUptime(hosts: Array<{ host: string; uptimeSeconds: number | null }>): number | null {
   return hosts.find((h) => h.host === "valhal")?.uptimeSeconds ?? hosts.find((h) => h.uptimeSeconds !== null)?.uptimeSeconds ?? null;
+}
+
+function wanIsReporting(wan: Record<string, unknown> | null | undefined): boolean {
+  if (!wan) return false;
+  return Boolean(str(wan.ip) || str(wan.publicIp) || num(wan.rxBps) !== null || asArray(wan.rxHistory).length);
+}
+
+function sortPreferredHosts<T extends { host: string }>(hosts: T[]): T[] {
+  return [...hosts].sort((a, b) => {
+    const ai = PREFERRED_HOSTS.indexOf(a.host);
+    const bi = PREFERRED_HOSTS.indexOf(b.host);
+    if (ai === -1 && bi === -1) return a.host.localeCompare(b.host);
+    if (ai === -1) return 1;
+    if (bi === -1) return -1;
+    return ai - bi;
+  });
+}
+
+export function ensureValhalHost(
+  hosts: Array<Record<string, unknown>>,
+  extras: {
+    wan?: Record<string, unknown> | null;
+    lanClientCount?: number;
+    uptimeSeconds?: number | null;
+  } = {},
+): Array<Record<string, unknown>> {
+  const wan = extras.wan ?? null;
+  const reporting = wanIsReporting(wan) || extras.uptimeSeconds != null;
+  const existing = hosts.find((host) => str(host.host) === "valhal");
+  const rxHistory = asArray(wan?.rxHistory);
+  const txHistory = asArray(wan?.txHistory);
+  const network = {
+    interface: "wan",
+    rxBps: num(wan?.rxBps),
+    txBps: num(wan?.txBps),
+    rxTotalBytes: num(wan?.rxBytes),
+    txTotalBytes: num(wan?.txBytes),
+    retransPct: null,
+    tcpActive: null,
+    tcpPassive: null,
+    tcpFails: null,
+    rxHistory,
+    txHistory,
+  };
+  if (!existing) {
+    if (!reporting) return sortPreferredHosts(hosts as Array<{ host: string }>) as Array<Record<string, unknown>>;
+    hosts = [
+      ...hosts,
+      {
+        host: "valhal",
+        online: true,
+        cpuPercent: null,
+        memPercent: null,
+        uptimeSeconds: extras.uptimeSeconds ?? null,
+        load1: null,
+        tempC: null,
+        coreCount: null,
+        cpuHistory: [],
+        memHistory: [],
+        diskPercent: null,
+        diskUsedBytes: null,
+        diskTotalBytes: null,
+        diskPath: "",
+        rxHistory,
+        txHistory,
+        lanClientCount: extras.lanClientCount ?? 0,
+        cpu: null,
+        mem: null,
+        system: extras.uptimeSeconds != null ? { uptime: extras.uptimeSeconds } : null,
+        network,
+        diskIo: null,
+      },
+    ];
+    return sortPreferredHosts(hosts as Array<{ host: string }>) as Array<Record<string, unknown>>;
+  }
+  if (reporting) existing.online = true;
+  if (existing.uptimeSeconds == null && extras.uptimeSeconds != null) existing.uptimeSeconds = extras.uptimeSeconds;
+  existing.lanClientCount = extras.lanClientCount ?? existing.lanClientCount ?? 0;
+  const currentNet = asRecord(existing.network) ?? {};
+  if (num(currentNet.rxBps) === null && num(wan?.rxBps) !== null) {
+    existing.network = { ...currentNet, ...network };
+    existing.rxHistory = rxHistory.length ? rxHistory : existing.rxHistory;
+    existing.txHistory = txHistory.length ? txHistory : existing.txHistory;
+  } else if (!asArray(existing.rxHistory).length && rxHistory.length) {
+    existing.rxHistory = rxHistory;
+    existing.txHistory = txHistory;
+    existing.network = { ...currentNet, rxHistory, txHistory, rxBps: currentNet.rxBps ?? wan?.rxBps, txBps: currentNet.txBps ?? wan?.txBps };
+  }
+  return sortPreferredHosts(hosts as Array<{ host: string }>) as Array<Record<string, unknown>>;
 }

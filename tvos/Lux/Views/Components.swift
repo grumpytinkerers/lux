@@ -643,14 +643,31 @@ struct StreamMapView: View {
 
     var body: some View {
         let pins = streams.filter(\.hasCoordinate)
-        Map(initialPosition: .region(region(for: pins))) {
-            ForEach(pins) { stream in
-                Marker(pinTitle(stream), coordinate: CLLocationCoordinate2D(latitude: stream.lat ?? 0, longitude: stream.longitude ?? 0))
+        ZStack(alignment: .bottom) {
+            Map(initialPosition: .region(region(for: pins))) {
+                ForEach(pins) { stream in
+                    Marker(pinTitle(stream), coordinate: CLLocationCoordinate2D(latitude: stream.lat ?? 0, longitude: stream.longitude ?? 0))
+                }
+            }
+            .mapStyle(.standard(emphasis: .muted))
+            .preferredColorScheme(.dark)
+            .allowsHitTesting(interactive)
+            if pins.isEmpty {
+                VStack(spacing: 4) {
+                    Text("No geo pins in recent streams")
+                        .font(.system(size: 15, weight: .bold))
+                        .foregroundStyle(LuxTheme.text)
+                    Text("Homelab origin")
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(LuxTheme.muted)
+                }
+                .padding(.horizontal, 14)
+                .padding(.vertical, 10)
+                .background(LuxTheme.card.opacity(0.88))
+                .clipShape(RoundedRectangle(cornerRadius: 12))
+                .padding(12)
             }
         }
-        .mapStyle(.standard(emphasis: .muted))
-        .preferredColorScheme(.dark)
-        .allowsHitTesting(interactive)
     }
 
     private func pinTitle(_ stream: StreamItem) -> String {

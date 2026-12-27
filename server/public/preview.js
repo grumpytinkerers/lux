@@ -509,7 +509,17 @@ function renderNetwork(payload) {
     tint: [PALETTE.violet, PALETTE.cyan, PALETTE.amber, PALETTE.magenta, PALETTE.mint][index % 5],
   }));
   const clients = payload.lanClients || [];
+  const topClients = payload.adguard?.topClients || [];
+  const useDnsClients = clients.length === 0;
+  const deviceRows = useDnsClients
+    ? topClients.slice(0, 8).map((client, index) => ({
+        name: client.name,
+        value: client.count,
+        tint: [PALETTE.violet, PALETTE.cyan, PALETTE.amber, PALETTE.magenta, PALETTE.mint][index % 5],
+      }))
+    : [];
   const peak = Math.max(...clients.map((client) => (num(client.rxBps) ?? 0) + (num(client.txBps) ?? 0)), 1);
+  const dnsVolume = payload.adguard?.timeUnits === "days" ? "DNS Volume (30d)" : "DNS Volume (24h)";
   const vpnHealthy = Boolean(payload.vpn?.healthy);
   return `<div class="preview-head">
       <h2>Network</h2>
@@ -536,12 +546,12 @@ function renderNetwork(payload) {
         ])}
       </article>
       <article class="net-card">
-        <div class="muted">Connected LAN Devices  ${clients.length}</div>
-        <div class="lan-list">${clients.length ? clients.slice(0, 8).map((client) => `<div class="lan-row stacked">
+        <div class="muted">${useDnsClients ? `DNS Clients  ${topClients.length}` : `Connected LAN Devices  ${clients.length}`}</div>
+        ${useDnsClients ? `<div class="muted" style="margin-top:8px">Top clients</div>${horizontalBars(deviceRows, "No LAN clients.")}` : `<div class="lan-list">${clients.slice(0, 8).map((client) => `<div class="lan-row stacked">
           <div class="lan-meta"><div>${escapeHtml(client.hostname || client.device || "client")}</div><div class="sub">${escapeHtml(client.ip || "")}  ${escapeHtml(client.band || client.group || "")}</div></div>
           <div><span style="color:${PALETTE.cyan}">${formatBps(client.rxBps)}</span>  <span style="color:${PALETTE.mint}">${formatBps(client.txBps)}</span></div>
           ${usageBar((((num(client.rxBps) ?? 0) + (num(client.txBps) ?? 0)) / peak) * 100, PALETTE.cyan)}
-        </div>`).join("") : `<p class="muted">No LAN clients.</p>`}</div>
+        </div>`).join("")}</div>`}
       </article>
     </div>
     <div class="net-mid">
@@ -576,7 +586,7 @@ function renderNetwork(payload) {
         ${horizontalBars(blocked, "No blocked domains.")}
       </article>
       <article class="net-card">
-        <div class="muted">DNS volume  24h</div>
+        <div class="muted">${escapeHtml(dnsVolume)}</div>
         ${legend([{ name: "Queries", tint: PALETTE.mint }, { name: "Blocked", tint: PALETTE.magenta }])}
         ${verticalBars(hourly, PALETTE.mint, blockedHourly, PALETTE.magenta)}
       </article>
@@ -586,6 +596,7 @@ function renderNetwork(payload) {
 function streamMap(streams) {
   const pins = (streams || []).filter((stream) => num(stream.lat) !== null && (num(stream.lon) !== null || num(stream.lng) !== null));
   const world = "M40 78c18-22 46-28 70-18 10 18 8 34-6 46-22 8-48 4-64-10-8-8-8-12 0-18zm92-18c22-8 48-4 62 12 4 16-8 30-26 34-20 2-40-8-46-24-2-10 2-18 10-22zm-28 52c16-4 34 2 40 16-8 14-28 18-44 10-8-8-6-20 4-26zm118-62c20-10 48-6 60 12 2 16-12 28-30 30-22 2-42-10-46-26 0-8 6-14 16-16zm-18 48c18-6 40 0 48 16-10 16-34 20-50 10-8-10-8-20 2-26zM292 86c14-8 30-4 36 8-6 12-22 16-36 10-6-6-6-14 0-18z";
+  const caption = pins.length ? "" : `<div class="map-caption"><strong>No geo pins in recent streams</strong><span>Homelab origin</span></div>`;
   const markers = pins.map((stream) => {
     const lon = num(stream.lng) ?? num(stream.lon) ?? 0;
     const lat = num(stream.lat) ?? 0;
@@ -601,7 +612,7 @@ function streamMap(streams) {
     <rect width="360" height="180" fill="#07080D"></rect>
     <path d="${world}" fill="#161C36" stroke="#243056" stroke-width="1"></path>
     ${markers}
-  </svg></div>`;
+  </svg>${caption}</div>`;
 }
 
 function playbackBadge(stream) {
@@ -618,13 +629,15 @@ function renderMedia(payload) {
   const active = streams.active || [];
   const recent = streams.recent || [];
   const requests = media.seerr?.requests || [];
-  const streamCards = active.length
-    ? active.map((stream) => `<div class="stream-card">
+  const idle = active.length === 0;
+  const shown = idle ? recent.slice(0, 6) : active;
+  const streamCards = shown.length
+    ? shown.map((stream) => `<div class="stream-card ${idle ? "recent" : ""}">
         <div class="stream-top"><strong>${escapeHtml(stream.title || "Untitled")}</strong><span class="status-pill ${/transcode/i.test(stream.playback || "") ? "warn" : ""}">${escapeHtml(playbackBadge(stream))}</span></div>
         <div class="sub">${escapeHtml(stream.user || "Unknown")}  ${escapeHtml(stream.client || "")}  ${escapeHtml([stream.city, stream.country].filter(Boolean).join(", ") || "Unknown location")}  ${formatMbps(stream.bitrateMbps)}</div>
         ${usageBar(stream.progressPercent, PALETTE.cyan)}
       </div>`).join("")
-    : `<p class="muted">No active streams.</p>`;
+    : `<p class="muted">No recent streams.</p>`;
   const bitrateRows = (active.length ? active : recent.slice(0, 8))
     .filter((stream) => num(stream.bitrateMbps) !== null)
     .map((stream, index) => ({
@@ -639,8 +652,8 @@ function renderMedia(payload) {
     </div>
     <div class="media-top">
       <article class="media-card">
-        <div class="muted">Active streams</div>
-        <div class="stream-list">${streamCards}</div>
+        <div class="muted">${idle ? "Recent streams" : "Active streams"}</div>
+        <div class="stream-list ${idle ? "idle" : ""}">${streamCards}</div>
         <div class="muted" style="margin-top:14px">Stream map</div>
         ${streamMap(active.concat(recent))}
       </article>
@@ -667,8 +680,8 @@ function renderMedia(payload) {
         ${horizontalBars(bitrateRows, "No active streams.")}
       </article>
       <article class="media-card">
-        <div class="muted">Top users</div>
-        ${horizontalBars((streams.users || []).slice(0, 6).map((user, index) => ({ name: user.name, value: user.plays, tint: [PALETTE.cyan, PALETTE.violet, PALETTE.mint, PALETTE.amber][index % 4] })), "No user stats.")}
+        <div class="muted ${idle ? "idle-label" : ""}">${idle ? "Top users  idle" : "Top users"}</div>
+        ${horizontalBars((streams.users || []).slice(0, idle ? 8 : 6).map((user, index) => ({ name: user.name, value: user.plays, tint: [PALETTE.cyan, PALETTE.violet, PALETTE.mint, PALETTE.amber][index % 4] })), "No user stats.")}
         <div class="muted" style="margin-top:12px">Sonarr / Radarr</div>
         <div class="pipe-list">${[...(media.sonarr?.items || []).map((item) => ({ ...item, kind: "Sonarr" })), ...(media.radarr?.items || []).map((item) => ({ ...item, kind: "Radarr" }))].slice(0, 6).map((item) => `<div class="pipe-row"><span>${escapeHtml(item.kind)}  ${escapeHtml(item.title)}</span><span class="muted">${escapeHtml(item.status || "")}</span></div>`).join("") || `<p class="muted">No queued titles.</p>`}</div>
       </article>

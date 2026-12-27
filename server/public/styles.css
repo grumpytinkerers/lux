@@ -324,8 +324,12 @@ input {
 .load-rings-label strong { color: var(--text); font-size: 0.95rem; }
 .core-matrix { display: flex; flex-direction: column; gap: 6px; margin-top: 8px; }
 .core-row { display: grid; grid-template-columns: 24px 1fr 42px; gap: 8px; align-items: center; font-size: 0.78rem; }
-.world-map { margin-top: 8px; border-radius: 12px; overflow: hidden; border: 1px solid var(--line); background: #07080D; }
+.world-map { position: relative; margin-top: 8px; border-radius: 12px; overflow: hidden; border: 1px solid var(--line); background: #07080D; }
 .world-map svg { display: block; width: 100%; height: auto; }
+.map-caption { position: absolute; left: 12px; right: 12px; bottom: 12px; display: flex; flex-direction: column; gap: 2px; padding: 10px 12px; border-radius: 10px; background: rgba(7, 8, 13, 0.86); color: #d7deee; font-size: 0.82rem; }
+.map-caption span { color: var(--muted); font-size: 0.74rem; }
+.stream-list.idle .stream-card, .idle-label { color: var(--text); font-weight: 700; }
+.stream-card.recent strong { font-size: 1.02rem; }
 .stream-card { display: flex; flex-direction: column; gap: 6px; }
 .stream-top { display: flex; justify-content: space-between; gap: 8px; align-items: center; }
 .lan-row.stacked { flex-direction: column; align-items: stretch; }

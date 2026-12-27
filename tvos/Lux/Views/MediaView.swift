@@ -52,9 +52,18 @@ struct MediaSectionView: View {
         SectionCard(title: "Plex streams") {
             VStack(alignment: .leading, spacing: 10) {
                 if store.payload.streams.active.isEmpty {
-                    Text("No active streams")
-                        .font(.system(size: 16, weight: .semibold))
-                        .foregroundStyle(LuxTheme.muted)
+                    Text("Idle  recent streams")
+                        .font(.system(size: 16, weight: .bold))
+                        .foregroundStyle(LuxTheme.mint)
+                    if store.payload.streams.recent.isEmpty {
+                        Text("No recent streams")
+                            .font(.system(size: 16, weight: .semibold))
+                            .foregroundStyle(LuxTheme.muted)
+                    } else {
+                        ForEach(store.payload.streams.recent.prefix(4)) { stream in
+                            streamCard(stream)
+                        }
+                    }
                 } else {
                     ForEach(store.payload.streams.active.prefix(3)) { stream in
                         streamCard(stream)
@@ -150,12 +159,12 @@ struct MediaSectionView: View {
                     UsageBar(percent: item.percentage, tint: LuxTheme.violet)
                 }
             }
-            Text("Top users")
-                .font(.system(size: 13, weight: .bold))
-                .foregroundStyle(LuxTheme.muted)
+            Text(store.payload.streams.active.isEmpty ? "Top users  idle" : "Top users")
+                .font(.system(size: store.payload.streams.active.isEmpty ? 16 : 13, weight: .bold))
+                .foregroundStyle(store.payload.streams.active.isEmpty ? LuxTheme.text : LuxTheme.muted)
             HorizontalBreakdownChart(
                 title: "",
-                rows: store.payload.streams.users.prefix(4).enumerated().map { index, user in
+                rows: store.payload.streams.users.prefix(store.payload.streams.active.isEmpty ? 8 : 4).enumerated().map { index, user in
                     NamedBar(name: user.name, value: Double(user.plays), tint: [LuxTheme.accent, LuxTheme.violet, LuxTheme.mint, LuxTheme.warn][index % 4])
                 },
                 emptyLabel: "No user stats"

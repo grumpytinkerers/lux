@@ -63,7 +63,106 @@ export function normalizeInfluxRows(payload: unknown): Record<string, unknown>[]
   return [];
 }
 
-export async function queryInflux(measurement: string, extraWhere = "", limit = 200): Promise<Record<string, unknown>[]> {
+export const DEFENSIVE_WINDOW = "1 hour";
+export const DEFENSIVE_MEASUREMENTS = ["mdstat", "smart", "smart_device", "lan_clients"] as const;
+
+export function measurementWindow(measurement: string, fallback: string): string {
+  return (DEFENSIVE_MEASUREMENTS as readonly string[]).includes(measurement) ? DEFENSIVE_WINDOW : fallback;
+}
+
+function lowerKeys(row: Record<string, unknown>): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(row)) {
+    out[key] = value;
+    out[key.toLowerCase()] = value;
+  }
+  return out;
+}
+
+function firstDefined(row: Record<string, unknown>, keys: string[]): unknown {
+  for (const key of keys) {
+    const value = row[key] ?? row[key.toLowerCase()];
+    if (value !== undefined && value !== null && value !== "") return value;
+  }
+  return undefined;
+}
+
+export function canonicalizeMeasurementRows(
+  measurement: string,
+  rows: Record<string, unknown>[],
+): Record<string, unknown>[] {
+  return rows.map((raw) => {
+    const row = lowerKeys(raw);
+    if (measurement === "mdstat") {
+      const state = firstDefined(row, ["activity_state", "state", "raid_state", "array_state", "status"]);
+      const level = firstDefined(row, ["level", "raid_level"]);
+      const active = firstDefined(row, ["active", "active_disks", "working", "working_disks", "raid_disks"]);
+      const failed = firstDefined(row, ["failed", "failed_disks"]);
+      const device = firstDefined(row, ["device", "disk", "name"]);
+      return {
+        ...row,
+        activity_state: row.activity_state ?? state,
+        state: row.state ?? state,
+        raid_state: row.raid_state ?? state,
+        level: row.level ?? level,
+        raid_level: row.raid_level ?? level,
+        active: row.active ?? active,
+        active_disks: row.active_disks ?? active,
+        working: row.working ?? active,
+        failed: row.failed ?? failed,
+        failed_disks: row.failed_disks ?? failed,
+        device: row.device ?? device,
+        name: row.name ?? device,
+        host: row.host ?? "valhal",
+      };
+    }
+    if (measurement === "smart" || measurement === "smart_device") {
+      const device = firstDefined(row, ["device", "disk", "name", "serial"]);
+      const temp = firstDefined(row, ["temp_c", "temperature", "temp", "temperature_celsius"]);
+      const health = firstDefined(row, ["health_ok", "health", "passed", "smart_ok", "status"]);
+      return {
+        ...row,
+        device: row.device ?? device,
+        disk: row.disk ?? device,
+        name: row.name ?? device,
+        temp_c: row.temp_c ?? temp,
+        temperature: row.temperature ?? temp,
+        temp: row.temp ?? temp,
+        health_ok: row.health_ok ?? health,
+        health: row.health ?? health,
+        passed: row.passed ?? health,
+        smart_ok: row.smart_ok ?? health,
+        host: row.host ?? "valhal",
+      };
+    }
+    if (measurement === "lan_clients") {
+      const hostname = firstDefined(row, ["hostname", "name", "device", "host"]);
+      const ip = firstDefined(row, ["ip", "address"]);
+      const mac = firstDefined(row, ["mac", "mac_address"]);
+      const rx = firstDefined(row, ["bytes_recv", "rx_bytes", "bytesRecv", "rxBytes"]);
+      const tx = firstDefined(row, ["bytes_sent", "tx_bytes", "bytesSent", "txBytes"]);
+      return {
+        ...row,
+        hostname: row.hostname ?? hostname,
+        name: row.name ?? hostname,
+        ip: row.ip ?? ip,
+        mac: row.mac ?? mac,
+        bytes_recv: row.bytes_recv ?? rx,
+        rx_bytes: row.rx_bytes ?? rx,
+        bytes_sent: row.bytes_sent ?? tx,
+        tx_bytes: row.tx_bytes ?? tx,
+      };
+    }
+    return row;
+  });
+}
+
+export async function queryInflux(
+  measurement: string,
+  extraWhere = "",
+  limit = 200,
+  window?: string,
+): Promise<Record<string, unknown>[]> {
   const settings = loadSettings();
   const source = settings.sources.influxdb;
   if (!source?.enabled || !source.baseUrl) {
@@ -72,7 +171,7 @@ export async function queryInflux(measurement: string, extraWhere = "", limit = 
   const token = source.secrets.token;
   if (!token) throw new Error("influxdb token missing");
   const db = source.db || "metrics";
-  const sql = influxSql(measurement, settings.influxWindow, extraWhere, limit);
+  const sql = influxSql(measurement, window ?? measurementWindow(measurement, settings.influxWindow), extraWhere, limit);
   const url = influxQueryUrl(source.baseUrl, db, sql);
   const res = await httpRequest(url, {
     headers: {
@@ -121,6 +220,7 @@ export const MEASUREMENT_LIMITS: Record<string, number> = {
   sensors: 200,
   mdstat: 100,
   smart: 200,
+  smart_device: 200,
   router_wan: 200,
   lan_clients: 600,
   docker_container_cpu: 400,
